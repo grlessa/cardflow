@@ -39,3 +39,86 @@ import Foundation
         #expect(m.destinationURL != sd.url)   // mas o automático não pega cartão
     }
 }
+
+/// O destino que a pessoa escolheu volta quando ela reabre o app, também quando é uma pasta.
+@MainActor @Suite(.serialized) struct RememberedDestinationTests {
+    private func folder(_ name: String) throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lembrado-\(UUID().uuidString)/\(name)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return AppModel.normalizeFolderURL(dir)
+    }
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        for _ in 0..<200 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+    }
+    /// Um app que acabou de abrir, como o de verdade: as pastas são checadas em segundo plano.
+    private func reopened(_ session: URL, folders: [URL]) -> AppModel {
+        let m = AppModel(formatter: FakeFormatter(), sessionFile: session)
+        m.customFolders = folders
+        m.resolvedCustomFolders = []
+        m.detectInBackground = true
+        m.refreshCustomFolders()
+        m.restoreSession()
+        m.reconcileVolumes()
+        return m
+    }
+
+    @Test func aPastaEscolhidaVoltaAoReabrirSemPassarPelaMesa() async throws {
+        let dir = try folder("CAM A")
+        let session = dir.deletingLastPathComponent().appendingPathComponent("session.json")
+        let before = AppModel(formatter: FakeFormatter(), sessionFile: session)
+        defer { before.customFolders = [] }
+        before.customFolders = []
+        before.addDestinationFolder(dir)
+        #expect(before.destinationURL == dir)
+
+        let m = reopened(session, folders: [dir])
+        #expect(m.destinationURL == nil)          // ainda checando: não escolhe outro no lugar
+        try await waitUntil { m.destinationURL != nil }
+        #expect(m.destinationURL == dir)
+        #expect(!m.destWasAutoSelected)
+    }
+
+    @Test func aPastaDeBackupTambemVolta() async throws {
+        let main = try folder("SSD"), backup = try folder("BACKUP")
+        let session = main.deletingLastPathComponent().appendingPathComponent("session.json")
+        try SessionStore(fileURL: session).save(Session(destinationBindings: [
+            "backup": DiskBinding(volumeUUID: nil, lastKnownPath: backup.path)]))
+        let m = reopened(session, folders: [backup])
+        defer { m.customFolders = [] }
+        #expect(m.preferredBackup?.lastKnownPath == backup.path)
+        try await waitUntil { !m.resolvedCustomFolders.isEmpty }
+        #expect(m.backupURL == backup || m.samePhysicalDisk(backup, m.destinationURL))
+    }
+
+    @Test func pastaNumDiscoDesligadoVoltaQuandoODiscoEntra() throws {
+        let dir = try folder("CAM B")
+        let away = dir.deletingLastPathComponent().appendingPathComponent("fora")
+        let m = AppModel(formatter: FakeFormatter())
+        defer { m.customFolders = [] }
+        m.customFolders = []
+        m.addDestinationFolder(dir)
+        try FileManager.default.moveItem(at: dir, to: away)      // o disco saiu
+        m.volumesChanged()
+        #expect(m.destinationURL != dir)
+        #expect(m.destWasAutoSelected)
+        try FileManager.default.moveItem(at: away, to: dir)      // e voltou
+        m.volumesChanged()
+        #expect(m.destinationURL == dir)
+    }
+
+    @Test func trocarOBackupNaoEsqueceOPrincipalDesligado() throws {
+        let dir = try folder("SSD"), other = try folder("HD")
+        let session = dir.deletingLastPathComponent().appendingPathComponent("session.json")
+        let store = SessionStore(fileURL: session)
+        try store.save(Session(destinationBindings: [
+            "principal": DiskBinding(volumeUUID: "DESLIGADO", lastKnownPath: "/Volumes/SSD")]))
+        let m = AppModel(formatter: FakeFormatter(), sessionFile: session)
+        defer { m.customFolders = [] }
+        m.customFolders = [other]
+        m.restoreSession()
+        m.reconcileVolumes()
+        #expect(m.destWasAutoSelected)
+        m.setBackup(nil)
+        #expect(store.load()?.destinationBindings["principal"]?.volumeUUID == "DESLIGADO")
+    }
+}

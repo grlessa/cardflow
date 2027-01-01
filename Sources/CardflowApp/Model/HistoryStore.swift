@@ -9,11 +9,21 @@ struct RecentOffload: Identifiable, Equatable {
     let manifestURL: URL
     /// Total de bytes de mídia (fora de `.cardflow/`), pré-calculado para não reter arrays gigantes em RAM.
     let totalBytes: Int64
+    /// Situação do cartão, contando as cópias seguintes dele (a mesma do relatório). Calculada antes de
+    /// descartar a lista de arquivos.
+    let verdict: CardVerdict
 
     var title: String { manifest.source.volumeName }
     var projectName: String { manifest.projectName ?? manifestURL.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent }
     var projectURL: URL { manifestURL.deletingLastPathComponent().deletingLastPathComponent() }
-    var failed: Bool { manifest.totals.failed > 0 || !(manifest.failedPaths ?? []).isEmpty }
+    var badge: IllustrationBadge {
+        switch verdict {
+        case .failed: .failed
+        case .interrupted, .empty: .warning
+        case .leftOnCard(_, let cameras): cameras.isEmpty ? .partial : .warning
+        case .saved, .formatted: .verified
+        }
+    }
 }
 
 /// Recentes: cópias registradas nos destinos ativos, mais recente primeiro. Uma cópia gravada em dois
@@ -55,14 +65,19 @@ final class HistoryStore {
                                                              options: [.skipsHiddenFiles]) else { continue }
             for project in projects where (try? project.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
                 if Task.isCancelled { return [] }
-                all += store.loadAllWithURLs(eventRootIn: dest, eventName: project.lastPathComponent)
-                    .map { entry -> RecentOffload in
+                let entries = store.loadAllWithURLs(eventRootIn: dest, eventName: project.lastPathComponent)
+                var verdicts: [String: CardVerdict] = [:]
+                for card in CardHistory.group(entries.map(\.manifest)) {
+                    for run in card.runs { verdicts[run.offloadId] = card.verdict(of: run) }
+                }
+                all += entries.map { entry -> RecentOffload in
                         let mediaBytes = entry.manifest.files
                             .filter { !$0.destRelPath.contains("/.cardflow/") }
                             .reduce(Int64(0)) { $0 + $1.bytes }
                         var compact = entry.manifest
                         compact.files = []   // libera memória: Recentes usa só resumo e totais
-                        return RecentOffload(manifest: compact, manifestURL: entry.url, totalBytes: mediaBytes)
+                        return RecentOffload(manifest: compact, manifestURL: entry.url, totalBytes: mediaBytes,
+                                             verdict: verdicts[entry.manifest.offloadId] ?? .empty)
                     }
             }
         }

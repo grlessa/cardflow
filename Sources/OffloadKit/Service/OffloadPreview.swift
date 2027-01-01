@@ -16,9 +16,17 @@ public struct OffloadPreview: Equatable, Sendable {
     public var alreadyPresentFromInterrupted: Int = 0 // subconjunto vindo só de manifesto interrompido
     public var remainingBytes: Int64 = 0  // bytes que ainda falta copiar (total menos o que já está no destino)
     public var lote: LoteDecision? = nil  // descarga detectada (nil quando a estrutura não usa {lote})
-    /// O que fica no cartão SEM cópia por escolha do operador (mídia, filtro de data, irmãos desligados).
-    /// Base do aviso do "Formatar ao terminar". Cinema conta por pacote (como em CardWipeCheck).
-    public var excludedByChoice: [FileType: Int] = [:]
+    /// O que continua só no cartão depois desta cópia: não foi escolhido agora (mídia, data, câmera) nem está
+    /// salvo de antes. Auxiliares desligados no modelo não contam. Conta arquivos, como o resultado da cópia.
+    public var leftAfterCopy: [FileType: Int] = [:]
+    public var leftAfterCopyTotal: Int { leftAfterCopy.values.reduce(0, +) }
+    /// Dos que ficam, quantos são de câmera deixada de fora.
+    public var cameraLeftAfterCopy = 0
+    /// Não reconhecidos e auxiliares que vão junto com a mídia e ainda não estão em todos os destinos. Uma
+    /// cópia parada perto do fim pode ter salvado toda a mídia e ainda dever estes.
+    public var pendingExtras = 0
+    /// O cartão tem alguma mídia, escolhida ou não? Separa "cartão vazio" de "nada selecionado".
+    public var cardHasMedia = false
 
     public init(photos: Int, videos: Int, audios: Int, cinema: Int, junk: Int,
                 junkPaths: [String] = [],
@@ -64,7 +72,6 @@ extension CopyService {
         let internalPaths = Set(internalDestinations.map { $0.resolvingSymlinksInPath().standardizedFileURL.path })
         let all = scanned
         let dateOK = Self.choiceFilter(capturedIn, excludedGroups: excludedGroups)
-        let dateOnlyOK = Self.dateFilter(capturedIn)
         let selected = all.filter { isSelected($0, chosenMedia) && dateOK($0) }
         let photos = selected.filter { $0.type == .photo }.count
         let videos = selected.filter { $0.type == .video }.count
@@ -123,19 +130,13 @@ extension CopyService {
         // bytes que ainda faltam: o total menos o que já está verificado em todos os destinos.
         let remainingBytes = total - payload.filter(presentEverywhere).reduce(Int64(0)) { $0 + $1.size }
         let loteDecision = resolveLote(selected: selected, destinations: destinations, eventoRoot: eventoRoot)
-        var excluded: [FileType: Int] = [:]
-        var excludedCinemaBundles = Set<String>()
-        let choices = WipeChoices(chosenMedia: chosenMedia, capturedIn: capturedIn, excludedGroups: excludedGroups)
-        for f in all where !(f.type == .junk && !f.preserve)
-            && !excludedGroups.contains(CameraGroups.key(for: f))
-            && CardWipeCheck.isExcludedByChoice(f, service: self, choices: choices, preset: preset, dateOK: dateOnlyOK) {
-            if f.preserve {
-                if excludedCinemaBundles.insert(PreservePlanner.bundleKey(f.relPath)).inserted {
-                    excluded[.cinema, default: 0] += 1
-                }
-            } else {
-                excluded[f.type, default: 0] += 1
-            }
+        let copiedNow = Set(spacePayload.map(\.relPath))
+        var left: [FileType: Int] = [:]
+        var cameraLeft = 0
+        for f in all where !(f.type == .junk && !f.preserve) && !CardWipeCheck.isSkippedAuxiliary(f, preset: preset)
+            && !copiedNow.contains(f.relPath) && !presentEverywhere(f) {
+            left[f.preserve ? .cinema : f.type, default: 0] += 1
+            if Self.isMedia(f) && excludedGroups.contains(CameraGroups.key(for: f)) { cameraLeft += 1 }
         }
         var result = OffloadPreview(photos: photos, videos: videos, audios: audios, cinema: cinema, junk: junk,
                               junkPaths: junkPaths,
@@ -145,7 +146,10 @@ extension CopyService {
                               alreadyPresentFromInterrupted: alreadyPresentFromInterrupted,
                               remainingBytes: remainingBytes, lote: loteDecision)
         result.alreadyPresentByType = presentByType
-        result.excludedByChoice = excluded
+        result.leftAfterCopy = left
+        result.cameraLeftAfterCopy = cameraLeft
+        result.pendingExtras = spacePayload.dropFirst(selected.count).filter { !presentEverywhere($0) }.count
+        result.cardHasMedia = all.contains(where: Self.isMedia)
         return result
     }
 

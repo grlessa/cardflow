@@ -9,6 +9,7 @@ struct CardflowCommands: Commands {
     var body: some Commands {
         CommandGroup(after: .appInfo) {
             Button("menu.app.checkUpdates") { updates.install() }
+                .disabled(model.isWorking)   // instalar reabre o app
             Button("menu.app.support") { NSWorkspace.shared.open(Links.support) }
         }
         CommandGroup(replacing: .newItem) {

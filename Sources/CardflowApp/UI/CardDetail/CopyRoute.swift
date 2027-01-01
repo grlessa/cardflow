@@ -218,7 +218,7 @@ struct CameraEntriesView: View {
         } else if card.excludedCameras.count < entries.count - 1 {   // pelo menos uma fica
             card.excludedCameras.insert(e.id)
         }
-        model.recomputePreview(card)
+        model.choiceChanged(card)
     }
 
     private func summary(_ e: CameraEntry, on: Bool) -> String {
@@ -480,7 +480,7 @@ struct ProjectedCapacityBar: View {
 
 // MARK: - Caminho
 
-/// "eLESSA_03 › Projeto › 06 Out 2026 › Vídeo", em etiquetas.
+/// "SSD › Projeto › 06 Out 2026 › Vídeo", em etiquetas.
 struct PathChips: View {
     let disk: ExternalVolume?
     let segments: [String]

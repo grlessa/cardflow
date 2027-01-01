@@ -54,6 +54,9 @@ public enum CLIErrorReport {
                 return CLIStrings.string("cli.error.offload.diskFullDuringCopy")
             case .permissionDenied:
                 return CLIStrings.string("cli.error.offload.permissionDenied")
+            case .cardUnreadable(let path):
+                return path.isEmpty ? CLIStrings.string("cli.error.offload.cardUnreadable")
+                                    : CLIStrings.string("cli.error.offload.cardFolderUnreadable %@", path)
             }
         case let e as NamingError:
             switch e {

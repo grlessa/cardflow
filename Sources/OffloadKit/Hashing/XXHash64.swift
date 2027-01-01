@@ -151,17 +151,21 @@ public struct XXHash64 {
     }
 
     /// Hash de um arquivo lendo em blocos (não carrega tudo na memória).
-    /// Quando `bypassCache == true`, ativa `F_NOCACHE` para forçar a releitura direta da mídia
-    /// de armazenamento (sem ler do Unified Buffer Cache em RAM).
-    public static func hash(fileAt url: URL, seed: UInt64 = 0, chunkSize: Int = 1 << 22, bypassCache: Bool = false) throws -> UInt64 {
+    /// `bypassCache`: lê do disco, não da memória. Descarta o que sobrou do arquivo na RAM (quem acabou de
+    /// gravar deixa tudo lá) e liga `F_NOCACHE` pra a releitura não encher a memória de novo.
+    /// `isCancelled`: consultado a cada bloco; lança `CancellationError`.
+    public static func hash(fileAt url: URL, seed: UInt64 = 0, chunkSize: Int = 1 << 22, bypassCache: Bool = false,
+                            isCancelled: () -> Bool = { false }) throws -> UInt64 {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         if bypassCache {
+            PageCache.discard(handle.fileDescriptor)
             _ = fcntl(handle.fileDescriptor, F_NOCACHE, 1)
         }
         var hasher = XXHash64(seed: seed)
         var done = false
         while !done {
+            if isCancelled() { throw CancellationError() }
             try autoreleasepool {
                 guard let data = try handle.read(upToCount: chunkSize), !data.isEmpty else { done = true; return }
                 data.withUnsafeBytes { hasher.update($0) }

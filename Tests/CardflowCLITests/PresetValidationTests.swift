@@ -3,7 +3,7 @@ import Foundation
 @testable import CardflowCLI
 @testable import OffloadKit
 
-@Suite struct PresetValidationTests {
+@Suite(.cliLanguage("pt-BR")) struct PresetValidationTests {
     @Test func rejectsPresetWithUnknownTokenBeforeCopying() throws {
         let card = try FakeCardCLI(); defer { card.cleanup() }
         let dest = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

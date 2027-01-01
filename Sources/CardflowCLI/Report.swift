@@ -51,6 +51,9 @@ public enum Report {
     public static func verdict(_ o: OffloadOutcome) -> (ok: Bool, line: String) {
         if o.canSafelyFormatCard {
             return (true, CLIStrings.string("report.verdict.ok"))
+        } else if o.copiedLeavingFiles {
+            // o que foi pedido deu certo (código de saída 0), mas a frase não pode sugerir formatar
+            return (true, CLIStrings.string("report.verdict.filesLeft %lld", o.filesLeft))
         } else if !o.failures.isEmpty {
             return (false, CLIStrings.string("report.verdict.notOk %lld", o.failures.count))
         } else if !o.manifestFailures.isEmpty {

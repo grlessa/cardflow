@@ -11,12 +11,15 @@ import Foundation
 /// pasta de forma case-insensitive, e resolvemos a string nesse sub-bundle. O idioma já vem
 /// filtrado para pt-BR/en/es (idioma não suportado cai em pt-BR, a fonte do catálogo).
 enum CLIStrings {
+    /// Idiomas no lugar dos do sistema. Só os testes usam: o resultado não pode depender de quem roda.
+    @TaskLocal static var languagesOverride: [String]?
+
     /// Idioma efetivo da CLI: `Locale.preferredLanguages` filtrado para os 3 suportados.
     /// Espelha o `AppLocale.effective` do app (que usa `Bundle.main.preferredLocalizations`),
     /// mas a CLI roda via `swift run`, sem `.app`/`.lproj` em `Bundle.main`.
     static var locale: String {
         let supported = ["pt-BR", "en", "es"]
-        for tag in Locale.preferredLanguages {
+        for tag in languagesOverride ?? Locale.preferredLanguages {
             let base = tag.split(separator: "-").first.map(String.init) ?? tag
             if let hit = supported.first(where: { $0.split(separator: "-").first.map(String.init) == base }) {
                 return hit

@@ -5,6 +5,7 @@ import CardFormatKit
 /// Fase da cópia de UM cartão. A formatação tem estado próprio (`CardSession.formatState`).
 enum CardPhase: Equatable {
     case scanning                    // lendo o cartão (lista de arquivos)
+    case unreadable(String)          // não deu pra ler o cartão inteiro: nunca tratar como vazio
     case ready                       // prévia pronta (ou calculando, com `preview == nil`)
     case queued                      // esperando a vez na fila
     case running(OffloadProgress)
@@ -60,7 +61,7 @@ final class CardSession: @MainActor Identifiable {
                 if case .done = oldValue {} else if !remountedAfterFormat {
                     awaitingPostFormatRemount = true
                 }
-            case .idle, .checking, .confirming, .blocked, .failed:
+            case .idle, .checking, .confirming, .blocked, .unreadable, .failed:
                 awaitingPostFormatRemount = false
                 remountedAfterFormat = false
             }
@@ -97,6 +98,12 @@ final class CardSession: @MainActor Identifiable {
     @ObservationIgnored var watcher: FolderWatcher?
     @ObservationIgnored var offloadTask: Task<Void, Never>?
     @ObservationIgnored var previewGeneration = 0
+    /// A prévia da escolha atual ainda está a caminho (a que está na tela é da anterior).
+    @ObservationIgnored var previewPending = false
+    /// Já mandou copiar: a cópia começa assim que a prévia da escolha atual chegar. Guarda os discos que estavam
+    /// na tela na hora do clique: se um deles sair antes, ela não começa sozinha com um destino a menos.
+    var copyWaitingFor: [String]?
+    var copiesWhenReady: Bool { copyWaitingFor != nil }
     @ObservationIgnored private var cachedCameraEntries: [CameraEntry]?
 
     init(volume: ExternalVolume, mediaChoice: Preset.Media.Kind = .both) {
@@ -107,6 +114,10 @@ final class CardSession: @MainActor Identifiable {
 
     private func invalidateCameraEntriesCache() { cachedCameraEntries = nil }
 
+    /// A trava olhou o cartão e não deixou formatar.
+    var formatRefused: Bool {
+        switch formatState { case .blocked, .unreadable: return true; default: return false }
+    }
     var isRunning: Bool { if case .running = phase { return true }; return false }
     /// Já resolvido: conferido, formatado, ejetado ou tudo já estava no destino. Cartão novo pode tomar a vez.
     var isDone: Bool {
@@ -126,8 +137,7 @@ final class CardSession: @MainActor Identifiable {
     /// RETOMADA: parte já está gravada e conferida no destino, e ainda falta copiar.
     var isResume: Bool {
         guard let pv = preview else { return false }
-        return pv.alreadyPresent > 0 && pv.alreadyPresent < pv.selectedCount
-            && !isComplementalCopy && !isNewLoteWithSaved
+        return pv.alreadyPresent > 0 && !isAlreadyCopied && !isComplementalCopy && !isNewLoteWithSaved
     }
     /// Lote NOVO num cartão não formatado: parte já salva (lote anterior CONCLUÍDO) e o resto é novo.
     var isNewLoteWithSaved: Bool {
@@ -146,12 +156,25 @@ final class CardSession: @MainActor Identifiable {
     /// Tudo que está selecionado já existe no destino. Não há nada novo a copiar.
     var isAlreadyCopied: Bool {
         guard let pv = preview else { return false }
-        return pv.selectedCount > 0 && pv.alreadyPresent >= pv.selectedCount
+        return pv.selectedCount > 0 && pv.alreadyPresent >= pv.selectedCount && pv.pendingExtras == 0
     }
-    /// Cartão sem nada pra copiar (recém-formatado, ou só lixo).
+    /// Arquivos que continuam só no cartão se a cópia for a que está na tela.
+    var leftOnCard: Int { preview?.leftAfterCopyTotal ?? 0 }
+    /// Arquivos que só existem no cartão AGORA, sem contar com cópia nenhuma.
+    var onlyOnCardNow: Int { leftOnCard + (preview?.pendingExtras ?? 0) }
+    /// Já copiado, e o que ficou é de uma câmera deixada de fora: aviso laranja, e o app não oferece copiar.
+    var leavesCameraBehind: Bool { isAlreadyCopied && (preview?.cameraLeftAfterCopy ?? 0) > 0 }
+    /// Nada novo a copiar E nada ficando pra trás: só aqui o cartão já copiado pode ser formatado.
+    var isWholeCardSaved: Bool { isAlreadyCopied && leftOnCard == 0 }
+    /// Cartão sem nada pra copiar (recém-formatado, ou só lixo), seja qual for a seleção.
     var isEmpty: Bool {
         guard let pv = preview else { return false }
-        return pv.selectedCount == 0 && pv.unrecognized.isEmpty
+        return pv.selectedCount == 0 && !pv.cardHasMedia && pv.unrecognized.isEmpty
+    }
+    /// O cartão tem mídia, mas o filtro (mídia, data, câmera) esconde tudo.
+    var isNothingSelected: Bool {
+        guard let pv = preview else { return false }
+        return pv.selectedCount == 0 && pv.cardHasMedia
     }
     var showsRemainingHeadline: Bool { isResume || isComplementalCopy || isNewLoteWithSaved }
     var headlineBytes: Int64 {
@@ -215,7 +238,7 @@ final class CardSession: @MainActor Identifiable {
     }
     var resumeCardDetail: String? {
         guard isResume || isComplementalCopy, let pv = preview else { return nil }
-        let novos = max(0, pv.selectedCount - pv.alreadyPresent)
+        let novos = max(0, pv.selectedCount - pv.alreadyPresent) + pv.pendingExtras
         let remaining = Format.humanBytes(pv.remainingBytes)
         if isComplementalCopy, let phrase = alreadyPresentMediaPhrase {
             return String(localized: "main.resume.complementDetail \(String(pv.alreadyPresent)) \(phrase.lower) \(phrase.copied) \(String(novos)) \(remaining)")
@@ -238,12 +261,17 @@ final class CardSession: @MainActor Identifiable {
     var statusLine: String {
         if case .formatting = formatState { return String(localized: "card.status.formatting") }
         if case .done = formatState { return String(localized: "card.status.formatted") }
+        if formatRefused { return String(localized: "card.status.verifiedKept") }
         switch phase {
         case .scanning: return String(localized: "card.status.scanning")
+        case .unreadable: return String(localized: "card.status.unreadable")
         case .ready:
             guard preview != nil else { return String(localized: "card.status.calculating") }
-            if isAlreadyCopied { return String(localized: "card.status.alreadyCopied") }
+            if isWholeCardSaved { return String(localized: "card.status.alreadyCopied") }
+            if leavesCameraBehind { return String(localized: "card.status.verifiedKept") }
+            if isAlreadyCopied { return String(localized: "card.status.partial \(leftOnCard)") }
             if isEmpty { return String(localized: "card.status.empty") }
+            if isNothingSelected { return String(localized: "card.status.nothingSelected") }
             return String(localized: "card.status.ready \(Self.bytes(headlineBytes))")
         case .queued: return String(localized: "card.status.queued")
         case .running(let p):
@@ -251,7 +279,10 @@ final class CardSession: @MainActor Identifiable {
             let pct = p.bytesTotal > 0 ? Int(Double(p.bytesDone) / Double(p.bytesTotal) * 100) : 0
             return String(localized: "card.status.copying \(pct)")
         case .finished(let o):
-            if o.copiedKeepingCameras { return String(localized: "card.status.verifiedKept") }
+            if o.copiedLeavingFiles {
+                return o.cameraFilesLeft > 0 ? String(localized: "card.status.verifiedKept")
+                                             : String(localized: "card.status.partial \(o.filesLeft)")
+            }
             return o.canSafelyFormatCard ? String(localized: "card.status.verified") : String(localized: "card.status.failed")
         case .failed: return String(localized: "card.status.failed")
         }
@@ -275,6 +306,8 @@ struct CameraEntry: Identifiable, Equatable {
 extension CardSession {
     /// Câmeras do cartão, a maior primeiro (memoizado até `scanned` ou `detectedByGroup` mudar).
     var cameraEntries: [CameraEntry] {
+        // lidos antes do resultado guardado: é o que faz a tela se refazer quando o cartão muda
+        let scanned = scanned, detectedByGroup = detectedByGroup
         if let cached = cachedCameraEntries { return cached }
         var byID: [String: CameraEntry] = [:]
         for f in scanned ?? [] where f.preserve || [.photo, .video, .audio].contains(f.type) {

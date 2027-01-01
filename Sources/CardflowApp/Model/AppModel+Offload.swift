@@ -13,7 +13,7 @@ extension AppModel {
         if internalPermissionDenied { return false }   // macOS bloqueou a pasta interna
         if card.loteLossUnconfirmed { return false }    // lote anterior incompleto não confirmado
         guard let sf = card.preview?.shortfalls else { return false }   // prévia ainda não chegou
-        if card.isAlreadyCopied { return false }
+        if card.isAlreadyCopied || card.isNothingSelected { return false }
         return sf.isEmpty
     }
 
@@ -33,38 +33,41 @@ extension AppModel {
         return OffloadContext(cardURL: card.volume.url, cardName: card.volume.name,
                               wholeDiskBSD: card.volume.physicalDeviceID, volumeUUID: card.volume.volumeUUID,
                               preset: previewPreset,
-                              choices: WipeChoices(chosenMedia: effectiveMedia(card), capturedIn: card.capturedIn,
+                              choices: CopyChoices(chosenMedia: effectiveMedia(card), capturedIn: card.capturedIn,
                                                    excludedGroups: card.excludedGroups),
                               destinations: dests, wholeDiskBytes: card.wholeDiskBytes,
                               camera: usesCameraToken ? card.camera : "",
                               cameras: card.camerasByGroup, sessionValues: session,   // nomes sempre: o relatório diz quais câmeras ficaram
-                              fastResume: fastResume, formatWhenDone: autoFormatThisSession,
+                              fastResume: fastResume, formatWhenDone: willFormatWhenDone(card),   // o que a tela prometeu
                               ejectWhenDone: ejectWhenDone,
                               internalDestinations: Set(dests.filter { isInternalDestination($0) }))
     }
 
     /// O que acontece sozinho depois de conferir. Formatar e ejetar ao terminar são opções independentes:
     /// formatar (só com tudo salvo) vem antes e, depois dele, ejeta se a opção pedir; sem nenhuma das duas,
-    /// o cartão fica na tela com os botões. Câmera deixada de fora: nunca formata, mas pode ejetar.
+    /// o cartão fica na tela com os botões. Cópia que deixou arquivos no cartão: nunca formata, mas pode ejetar.
     enum AfterCopy: Equatable { case format, eject, stay }
 
-    nonisolated static func afterCopy(safe: Bool, keptCameras: Bool, formatOn: Bool, formattingAvailable: Bool,
+    nonisolated static func afterCopy(safe: Bool, leavingFiles: Bool, formatOn: Bool, formattingAvailable: Bool,
                                       ejectOn: Bool) -> AfterCopy {
         if safe && formatOn && formattingAvailable { return .format }
-        if (safe || keptCameras) && ejectOn { return .eject }
+        if (safe || leavingFiles) && ejectOn { return .eject }
         return .stay
     }
 
-    /// Mídia que ficará no cartão sem cópia, quando o automático está ligado E pode de fato rodar.
-    func autoFormatWarning(_ card: CardSession?) -> [FileType: Int]? {
-        guard autoFormatThisSession, formattingAvailable,
-              card?.excludedCameras.isEmpty == true,
-              let ex = card?.preview?.excludedByChoice, !ex.isEmpty else { return nil }
-        return ex
+    /// Esta cópia termina formatando o cartão? Só se ela deixar o cartão inteiro salvo. Na fila ou copiando, vale
+    /// o que ela levou: mudar a opção em outro cartão não muda esta.
+    func willFormatWhenDone(_ card: CardSession) -> Bool {
+        if card.isBusy, let ctx = card.offloadContext { return ctx.formatWhenDone }
+        return autoFormatThisSession && formattingAvailable && card.excludedCameras.isEmpty && card.leftOnCard == 0
     }
 
     func enqueueCopy(_ card: CardSession, fastResume: Bool = true) {
-        guard canStart(card), let ctx = currentOffloadContext(for: card, fastResume: fastResume) else { return }
+        card.copyWaitingFor = nil
+        guard canStart(card) else { return }
+        // a escolha acabou de mudar: espera a conta dela, que é quem diz se sobra algo no cartão
+        if card.previewPending && fastResume { card.copyWaitingFor = destinationPaths; return }
+        guard let ctx = currentOffloadContext(for: card, fastResume: fastResume) else { return }
         card.offloadContext = ctx
         card.formatState = .idle
         card.ejected = false; card.ejectError = nil
@@ -81,7 +84,7 @@ extension AppModel {
     var readyToCopyCount: Int { cards.filter(isFreshReady).count }
     /// Pronto e ainda não copiado: "Copiar todos" não repete cartão já conferido nem vazio.
     func isFreshReady(_ c: CardSession) -> Bool {
-        c.phase == .ready && !c.isAlreadyCopied && !c.isEmpty && canStart(c)
+        c.phase == .ready && !c.isAlreadyCopied && !c.isEmpty && !c.isNothingSelected && canStart(c)
     }
 
     /// Tira da fila de espera e volta a "pronto".
@@ -98,6 +101,8 @@ extension AppModel {
     /// Executa a cópia de um cartão (chamado pela fila; volta quando terminar, falhar ou parar).
     func runOffload(sessionID: String) async {
         guard let card = card(sessionID: sessionID), card.phase == .queued, let ctx = card.offloadContext else { return }
+        copyingCard = card   // segue valendo se o cartão sair do Mac no meio
+        defer { copyingCard = nil }
         card.startedAt = Date(); card.lastElapsed = nil
         card.phase = .running(OffloadProgress(phase: .scanning, filesDone: 0, filesTotal: 0, bytesDone: 0, bytesTotal: 0))
         let media = ctx.choices.chosenMedia
@@ -115,6 +120,9 @@ extension AppModel {
             } catch let error as OffloadError {
                 if case .cancelled = error {
                     await self?.returnToStartAfterStop(card)
+                } else if case .cardUnreadable = error {
+                    await self?.markUnreadable(card, error)
+                    await self?.notifyFailed(uncertain: true, cardName: ctx.cardName)
                 } else {
                     let isPermission: Bool = { if case .permissionDenied = error { return true } else { return false } }()
                     let cardSafe = isPermission || { if case .notEnoughSpace = error { return true } else { return false } }()
@@ -148,22 +156,27 @@ extension AppModel {
         card.frozenTotalBytes = card.preview?.totalBytes
         card.phase = .finished(outcome)
         card.finishedAt = Date()
-        if outcome.canSafelyFormatCard || outcome.copiedKeepingCameras {
+        // mandou parar, ou tirou o cartão: o resultado vale, mas nada mais acontece sozinho
+        let gone = !cards.contains { $0 === card }
+        let handsOff = card.isCancelling || gone
+        card.isCancelling = false
+        if outcome.canSafelyFormatCard || outcome.copiedLeavingFiles {
             batchSucceeded += 1
         }
         reloadHistory()
         refreshDiskSpaces()
         // decisão ÚNICA (afterCopy): formatar e ejetar ao terminar, cada um pela sua opção congelada no contexto.
         let ejectOn = card.offloadContext?.ejectWhenDone ?? ejectWhenDone
-        switch Self.afterCopy(safe: outcome.canSafelyFormatCard, keptCameras: outcome.copiedKeepingCameras,
-                              formatOn: card.offloadContext?.formatWhenDone == true,
-                              formattingAvailable: formattingAvailable, ejectOn: ejectOn) {
+        let next = Self.afterCopy(safe: outcome.canSafelyFormatCard, leavingFiles: outcome.copiedLeavingFiles,
+                                  formatOn: card.offloadContext?.formatWhenDone == true,
+                                  formattingAvailable: formattingAvailable, ejectOn: ejectOn)
+        switch handsOff ? .stay : next {
         case .format: requestFormat(card, auto: true)   // ejeta depois de formatar, se a opção pedir
         case .eject: Task { await eject(card) }
         case .stay: break
         }
-        notifyFinished(outcome, cardName: card.volume.name)
-        if Preferences.opensReportWhenDone, outcome.canSafelyFormatCard || outcome.copiedKeepingCameras || !outcome.failures.isEmpty {
+        notifyFinished(outcome, cardName: card.volume.name, cardGone: gone)
+        if Preferences.opensReportWhenDone, outcome.canSafelyFormatCard || outcome.copiedLeavingFiles || !outcome.failures.isEmpty {
             openReport(outcome)
         }
     }
@@ -195,6 +208,8 @@ extension AppModel {
     func eject(_ card: CardSession) async {
         if let scan = card.scanTask { scan.cancel(); await scan.value }
         let url = card.volume.url
+        // outro cartão com o mesmo nome pode ter ocupado o lugar deste: ejetá-lo passaria por "já copiado"
+        guard Self.stillHolds(card) else { return }
         let errorMessage: String? = await Task.detached {
             do {
                 try NSWorkspace.shared.unmountAndEjectDevice(at: url)
@@ -210,18 +225,37 @@ extension AppModel {
         }
     }
 
+    /// O que está montado no caminho do cartão ainda é ele? Formatar troca a identidade do volume; depois disso,
+    /// quem prova é o disco físico.
+    static func stillHolds(_ card: CardSession) -> Bool {
+        let url = URL(fileURLWithPath: card.volume.url.path)
+        if card.formattedAt != nil {
+            guard let expected = card.volume.physicalDeviceID, FileManager.default.fileExists(atPath: url.path),
+                  let now = PhysicalDisk.wholeDiskBSD(for: url) else { return true }
+            return now == expected
+        }
+        guard let expected = card.volume.volumeUUID, !expected.isEmpty,
+              let now = CardFingerprint.volumeIdentity(of: url) else { return true }
+        return now == expected
+    }
+
     // MARK: Avisos do sistema
 
-    func notifyFinished(_ outcome: OffloadOutcome, cardName: String) {
+    /// `cardGone`: o cartão saiu antes de a conferência acabar. "Pode formatar" com só o nome valeria, para quem
+    /// lê, pelo cartão que está no leitor agora, que pode ser outro "Untitled" ainda não copiado.
+    func notifyFinished(_ outcome: OffloadOutcome, cardName: String, cardGone: Bool = false) {
         if !outcome.failures.isEmpty {
             Notifier.notify(title: String(localized: "notif.failTitle"),
                             body: String(localized: "notif.failBody \(cardName) \(outcome.failures.count)"))
         } else if outcome.canSafelyFormatCard {
             Notifier.notify(title: String(localized: "notif.doneTitle"),
-                            body: String(localized: "notif.doneBody \(cardName)"))
-        } else if outcome.copiedKeepingCameras {
+                            body: cardGone ? String(localized: "notif.doneGoneBody \(cardName)")
+                                           : String(localized: "notif.doneBody \(cardName)"))
+        } else if outcome.copiedLeavingFiles {
             Notifier.notify(title: String(localized: "notif.doneTitle"),
-                            body: String(localized: "notif.doneKeptBody \(cardName)"))
+                            body: outcome.cameraFilesLeft > 0
+                                ? String(localized: "notif.doneKeptBody \(cardName)")
+                                : String(localized: "notif.donePartialBody \(cardName) \(String(outcome.filesLeft))"))
         }
     }
 

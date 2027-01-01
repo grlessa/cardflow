@@ -42,7 +42,7 @@ struct RootView: View {
         } message: {
             if let msg = model.modelError { Text(verbatim: msg) }
         }
-        .onChange(of: model.watcher.volumes) { model.reconcileVolumes() }
+        .onChange(of: model.watcher.volumes) { model.volumesChanged() }
         .onChange(of: model.selectedPresetId) { model.presetSelectionChanged() }
         .onChange(of: model.projectName) { model.recomputeAllPreviews() }
         .onChange(of: model.sessionValues) { model.recomputeAllPreviews() }

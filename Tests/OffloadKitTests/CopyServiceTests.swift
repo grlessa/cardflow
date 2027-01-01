@@ -809,6 +809,50 @@ import Foundation
         #expect(manifests.first?.interrupted == true)
     }
 
+    // Parar na fase de conferência: a cópia já acabou, mas a pessoa quer sair. Antes o pedido era ignorado e
+    // o app conferia tudo até o fim; agora fica o que já foi conferido e o resto entra na próxima cópia.
+    @Test func cancellationWhileVerifyingStopsAndKeepsWhatWasChecked() throws {
+        let work = try tempDir(); defer { try? FileManager.default.removeItem(at: work) }
+        let fm = FileManager.default
+        let card = work.appendingPathComponent("CARD")
+        try fm.createDirectory(at: card.appendingPathComponent("DCIM/100"), withIntermediateDirectories: true)
+        for i in 0..<4 {
+            fm.createFile(atPath: card.appendingPathComponent("DCIM/100/C\(i).MP4").path, contents: Data("clip-\(i)".utf8))
+        }
+        let dest = work.appendingPathComponent("SSD")
+        let copier = BlockedVerifyCopier(free: 1)
+        let svc = CopyService(preset: .flatDefault, spaceProvider: AlwaysEnoughSpace(), timeZone: .current, copier: copier)
+        var verifying = false
+        #expect(throws: OffloadError.cancelled) {
+            _ = try svc.run(cardRoot: card, chosenMedia: .video, destinations: [dest], camera: "Cam",
+                            isCancelled: { verifying && copier.isHolding },
+                            onProgress: { if $0.phase == .verifying { verifying = true } })
+        }
+        #expect(filesRecursively(under: dest).filter { $0.hasSuffix(CopyService.partialSuffix) }.isEmpty)
+        let manifest = try #require(ManifestStore().loadAll(eventRootIn: dest, eventName: "Offload").first)
+        #expect(manifest.interrupted == true)
+        #expect(manifest.files.count == 1)
+        #expect(manifest.failedPaths?.isEmpty != false)      // parar não é falha
+
+        // e a próxima cópia completa o resto sem repetir o que já estava conferido
+        let again = try CopyService(preset: .flatDefault, spaceProvider: AlwaysEnoughSpace(), timeZone: .current)
+            .run(cardRoot: card, chosenMedia: .video, destinations: [dest], camera: "Cam")
+        #expect(again.verifiedCount == 3)
+        #expect(again.skipped.count == 1)
+    }
+
+    /// A leitura da conferência para no meio do arquivo quando a pessoa manda parar, e só nesse caso.
+    @Test func verifyStopsOnlyWhenAsked() throws {
+        let work = try tempDir(); defer { try? FileManager.default.removeItem(at: work) }
+        let file = work.appendingPathComponent("a.bin")
+        try Data(repeating: 7, count: 3 * 1024 * 1024).write(to: file)
+        let hash = try XXHash64.hash(fileAt: file)
+        #expect(try FileCopier().verify(expectedHash: hash, fileAt: file, isCancelled: { false }))
+        #expect(throws: CancellationError.self) {
+            _ = try FileCopier().verify(expectedHash: hash, fileAt: file, isCancelled: { true })
+        }
+    }
+
     @Test func dateFilterUsesHalfOpenIntervalAndKeepsPreservedBundles() throws {
         let start = Date(timeIntervalSince1970: 1_000)
         let end = Date(timeIntervalSince1970: 2_000)
@@ -1144,6 +1188,31 @@ private struct FailingVerifyCopier: FileCopying {
         try real.copy(source: source, to: destinations, onChunk: onChunk, isCancelled: isCancelled)
     }
     func verify(expectedHash: UInt64, fileAt url: URL) throws -> Bool { false }
+}
+
+/// Confere os primeiros `free` arquivos e segura o seguinte até mandarem parar.
+private final class BlockedVerifyCopier: FileCopying, @unchecked Sendable {
+    private let real = FileCopier()
+    private let lock = NSLock()
+    private var free: Int
+    private var holding = false
+    init(free: Int) { self.free = free }
+    var isHolding: Bool { lock.withLock { holding } }
+    func copy(source: URL, to destinations: [URL], onChunk: (Int) -> Void, isCancelled: () -> Bool) throws -> UInt64 {
+        try real.copy(source: source, to: destinations, onChunk: onChunk, isCancelled: isCancelled)
+    }
+    func verify(expectedHash: UInt64, fileAt url: URL) throws -> Bool { try real.verify(expectedHash: expectedHash, fileAt: url) }
+    func verify(expectedHash: UInt64, fileAt url: URL, isCancelled: () -> Bool) throws -> Bool {
+        let mustHold = lock.withLock { () -> Bool in
+            if free > 0 { free -= 1; return false }
+            holding = true
+            return true
+        }
+        let deadline = Date().addingTimeInterval(10)
+        while mustHold && !isCancelled() && Date() < deadline { usleep(5_000) }
+        if isCancelled() { throw CancellationError() }
+        return try real.verify(expectedHash: expectedHash, fileAt: url)
+    }
 }
 
 /// Copia `succeed` arquivos normalmente e, no seguinte, simula disco enchendo no meio: cria o(s)

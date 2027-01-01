@@ -116,17 +116,15 @@ import CardFormatKit
         #expect(ed.hasUnsavedChanges)
     }
 
-    @Test func autoFormatWarningExigeFormatacaoDisponivelECamerasIncluidas() {
+    @Test func automaticoExigeFormatacaoDisponivel() {
         let fake = FakeFormatter()
         fake.permission = .needsApproval
         let m = AppModel.withTestCard(formatter: fake)
         let c = m.cards[0]
-        var pv = OffloadPreview(photos: 1, videos: 0, audios: 0, cinema: 0, junk: 0, selectedCount: 1, totalBytes: 100,
+        let pv = OffloadPreview(photos: 1, videos: 0, audios: 0, cinema: 0, junk: 0, selectedCount: 1, totalBytes: 100,
                                 unrecognized: [], shortfalls: [])
-        pv.excludedByChoice = [.video: 2]
         c.preview = pv
         m.autoFormatThisSession = true
-        // Sem permissão de formatar -> sem aviso de formatação automática
-        #expect(m.autoFormatWarning(c) == nil)
+        #expect(!m.willFormatWhenDone(c))
     }
 }

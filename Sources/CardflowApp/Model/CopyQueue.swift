@@ -7,6 +7,8 @@ import Foundation
 final class CopyQueue {
     private(set) var order: [String] = []    // esperando a vez (sem o que está rodando)
     private(set) var running: String?
+    /// Termina quando a cópia da vez acabou e a fila já sabe disso.
+    @ObservationIgnored private(set) var current: Task<Void, Never>?
     @ObservationIgnored private let run: @MainActor (String) async -> Void
 
     init(run: @escaping @MainActor (String) async -> Void) { self.run = run }
@@ -29,9 +31,10 @@ final class CopyQueue {
         guard running == nil, !order.isEmpty else { return }
         let next = order.removeFirst()
         running = next
-        Task { @MainActor in
+        current = Task { @MainActor in
             await run(next)
             running = nil
+            current = nil
             pump()
         }
     }

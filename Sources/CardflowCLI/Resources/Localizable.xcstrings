@@ -880,6 +880,72 @@
           }
         }
       }
+    },
+    "report.verdict.filesLeft %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "☑️ Copied and verified at every destination. %lld file(s) on the card still to be copied: do not format it yet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "☑️ Copiado y verificado en todos los destinos. Falta copiar %lld archivo(s) de la tarjeta: no la formatees todavía."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "☑️ Copiado e conferido em todos os destinos. Ainda falta copiar %lld arquivo(s) do cartão: não formate por enquanto."
+          }
+        }
+      }
+    },
+    "cli.error.offload.cardUnreadable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "could not read the card. Nothing was copied. Take the card out, put it back in and keep it as it is."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "no se pudo leer la tarjeta. No se copió nada. Saca la tarjeta, vuelve a ponerla y déjala como está."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "não consegui ler o cartão. Nada foi copiado. Tire e coloque o cartão de novo e mantenha-o como está."
+          }
+        }
+      }
+    },
+    "cli.error.offload.cardFolderUnreadable %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "could not read %@ on the card. Nothing was copied. Take the card out, put it back in and keep it as it is."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "no se pudo leer %@ en la tarjeta. No se copió nada. Saca la tarjeta, vuelve a ponerla y déjala como está."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "não consegui ler %@ no cartão. Nada foi copiado. Tire e coloque o cartão de novo e mantenha-o como está."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

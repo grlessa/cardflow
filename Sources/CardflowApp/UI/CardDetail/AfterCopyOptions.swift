@@ -20,7 +20,7 @@ struct AfterCopyOptions: View {
                        on: formatOn, attention: formatNeedsActivation)
         }
         .buttonStyle(.plain)
-        .disabled(formatLockedByCamera || model.formatter.permission == .unavailable)
+        .disabled(formatLockedByCamera || leavesFiles || model.formatter.permission == .unavailable)
 
         Button { model.ejectWhenDone.toggle() } label: {
             OptionTile(symbol: "eject", title: "after.eject.title",
@@ -31,11 +31,13 @@ struct AfterCopyOptions: View {
 
     private var formatLockedByCamera: Bool { !card.excludedCameras.isEmpty }
     private var formatNeedsActivation: Bool { !model.formattingAvailable && model.formatter.permission != .unavailable }
-    private var formatOn: Bool { model.autoFormatThisSession && model.formattingAvailable && !formatLockedByCamera }
+    private var leavesFiles: Bool { card.leftOnCard > 0 }
+    private var formatOn: Bool { model.willFormatWhenDone(card) }
 
     private var formatDetail: LocalizedStringKey {
         if model.formatter.permission == .unavailable { return "after.format.unavailable" }
         if formatLockedByCamera { return "after.format.lockedCamera" }
+        if leavesFiles { return "after.format.lockedPartial \(card.leftOnCard)" }
         if formatNeedsActivation { return "after.format.activate" }
         return formatOn ? "after.format.on" : "after.format.off"
     }

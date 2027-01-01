@@ -88,6 +88,13 @@ public struct Manifest: Codable, Equatable, Sendable {
     public var excludedByChoice: [String]?
     /// Câmeras deixadas no cartão de propósito (material de outra pessoa): o cartão não pode ser formatado.
     public var keptCameras: [String]?
+    /// Arquivos do cartão que continuavam sem cópia conferida quando esta cópia terminou, somando as
+    /// anteriores (a conta da trava). 0 = cartão todo salvo. nil em manifesto antigo ou interrompido.
+    public var leftOnCard: Int?
+    /// `offloadId` das cópias anteriores que são da MESMA gravação deste cartão. Um cartão formatado na câmera
+    /// pode manter a identidade do volume: o que ficou nele antes não está salvo só porque a gravação nova
+    /// está. nil em manifesto antigo.
+    public var sameRecordingAs: [String]?
 
     public init(schemaVersion: Int, offloadId: String, appVersion: String, presetName: String, camera: String,
                 startedAt: Date, finishedAt: Date, source: SourceInfo, destinations: [String],
@@ -122,6 +129,8 @@ public struct Manifest: Codable, Equatable, Sendable {
         failedPaths = try c.decodeIfPresent([String].self, forKey: .failedPaths)
         excludedByChoice = try c.decodeIfPresent([String].self, forKey: .excludedByChoice)
         keptCameras = try c.decodeIfPresent([String].self, forKey: .keptCameras)
+        leftOnCard = try c.decodeIfPresent(Int.self, forKey: .leftOnCard)
+        sameRecordingAs = try c.decodeIfPresent([String].self, forKey: .sameRecordingAs)
     }
 }
 

@@ -72,6 +72,8 @@ private struct Context {
     let L: ReportLang
     let locale: Locale
     let runs: [Manifest]
+    /// As mesmas cópias, juntas por cartão: o veredito é do cartão, não de cada cópia.
+    let history: [CardHistory]
     let jsonNames: [String: String]
     let projectName: String
     private let mediumDateTimeFormatter: DateFormatter
@@ -79,7 +81,7 @@ private struct Context {
     private let shortDateTimeFormatter: DateFormatter
 
     init(L: ReportLang, locale: Locale, runs: [Manifest], jsonNames: [String: String], projectName: String) {
-        self.L = L; self.locale = locale; self.runs = runs; self.jsonNames = jsonNames; self.projectName = projectName
+        self.L = L; self.locale = locale; self.runs = runs; self.history = CardHistory.group(runs); self.jsonNames = jsonNames; self.projectName = projectName
         let mdt = DateFormatter(); mdt.locale = locale; mdt.dateStyle = .medium; mdt.timeStyle = .short
         let md = DateFormatter(); md.locale = locale; md.dateStyle = .medium; md.timeStyle = .none
         let sdt = DateFormatter(); sdt.locale = locale; sdt.dateStyle = .short; sdt.timeStyle = .short
@@ -99,15 +101,19 @@ private struct Context {
         for r in runs { for d in r.destinations where seen.insert(d).inserted { out.append(d) } }
         return out
     }
-    func isAside(_ f: Manifest.FileRecord) -> Bool { f.destRelPath.contains("/.cardflow/") }
-    func failedCount(_ r: Manifest) -> Int { max(r.totals.failed, r.failedPaths?.count ?? 0) }
-    var failedRuns: [Manifest] { runs.filter { failedCount($0) > 0 } }
-    var interruptedRuns: [Manifest] { runs.filter { $0.interrupted && failedCount($0) == 0 } }
-    /// Cópias que deixaram câmeras no cartão de propósito (material de outra pessoa).
-    var keptRuns: [Manifest] { runs.filter { !($0.keptCameras ?? []).isEmpty && failedCount($0) == 0 && !$0.interrupted } }
-    /// Cópias que terminaram sem erro, mas sem copiar nem confirmar nenhuma mídia (ex.: filtro errado).
-    var emptyRuns: [Manifest] {
-        runs.filter { $0.files.filter { !isAside($0) }.isEmpty && failedCount($0) == 0 && !$0.interrupted }
+    func isAside(_ f: Manifest.FileRecord) -> Bool { f.isAside }
+
+    /// Nomes dos cartões, sem repetir.
+    func names(_ cards: [CardHistory]) -> String {
+        var seen = Set<String>()
+        return L.list(cards.compactMap { $0.runs.last?.source.volumeName }.filter { seen.insert($0).inserted })
+    }
+    /// Os cartões como estão hoje, sem as gravações que já foram apagadas deles.
+    var current: [CardHistory] { history.filter { !$0.erased } }
+    /// Quantos cartões o projeto teve, sem contar duas vezes o que foi usado de novo.
+    var cardCount: Int { history.filter { !$0.reused }.count }
+    func verdict(of run: Manifest) -> CardVerdict {
+        history.first { $0.runs.contains { $0.offloadId == run.offloadId } }?.verdict(of: run) ?? .empty
     }
 
     func date(_ d: Date, time: Bool = true) -> String {
@@ -171,26 +177,45 @@ private struct Context {
     }
 
     func hero() -> String {
+        var failed: [CardHistory] = [], failedFiles = 0
+        var interrupted: [CardHistory] = [], kept: [CardHistory] = [], keptCameras = Set<String>()
+        var left: [CardHistory] = [], leftFiles = 0, empty: [CardHistory] = [], formatted = 0
+        for card in current {
+            switch card.verdict {
+            case .failed(let n): failed.append(card); failedFiles += n
+            case .interrupted: interrupted.append(card)
+            case .leftOnCard(_, let cameras) where !cameras.isEmpty: kept.append(card); keptCameras.formUnion(cameras)
+            case .leftOnCard(let n, _): left.append(card); leftFiles += n ?? 0
+            case .empty: empty.append(card)
+            case .formatted: formatted += 1
+            case .saved: break
+            }
+        }
+        // apagados com algo que não foi copiado: não dá mais pra copiar, mas não é "tudo conferido". Uma cópia
+        // parada antes do primeiro arquivo não diz o que faltou, então não acusa nada.
+        let lost = history.filter { card in
+            guard card.erased, card.runs.contains(where: { $0.files.contains(where: \.isMedia) }) else { return false }
+            switch card.verdict { case .saved, .formatted, .empty: return false; default: return true }
+        }
         let cls: String, icon: String, title: String, body: String
-        if !failedRuns.isEmpty {
-            let n = failedRuns.reduce(0) { $0 + failedCount($1) }
+        if !failed.isEmpty {
+            let n = failedFiles
             cls = "fail"; icon = Self.iconFail
-            title = L.s("Não formate ", "Do not format ", "No formatees ") + L.list(failedRuns.map(\.source.volumeName)) + "."
+            title = L.s("Não formate ", "Do not format ", "No formatees ") + names(failed) + "."
             body = (n == 1 ? L.s("1 arquivo não passou na conferência.", "1 file failed verification.", "1 archivo no pasó la verificación.")
                            : L.s("\(n) arquivos não passaram na conferência.", "\(n) files failed verification.", "\(n) archivos no pasaron la verificación."))
                 + " " + L.s("Copie de novo antes de apagar o cartão.", "Copy again before erasing the card.", "Copia de nuevo antes de borrar la tarjeta.")
-        } else if !interruptedRuns.isEmpty {
+        } else if !interrupted.isEmpty {
             cls = "warn"; icon = Self.iconWarn
             title = L.s("Cópia interrompida.", "Copy interrupted.", "Copia interrumpida.")
-            body = L.s("O registro de ", "The record for ", "El registro de ") + L.list(interruptedRuns.map(\.source.volumeName))
+            body = L.s("O registro de ", "The record for ", "El registro de ") + names(interrupted)
                 + L.s(" é parcial. Mantenha o cartão como está e copie de novo.",
                       " is partial. Keep the card as it is and copy again.",
                       " es parcial. Deja la tarjeta como está y copia de nuevo.")
-        } else if !keptRuns.isEmpty {
+        } else if !kept.isEmpty {
             cls = "warn"; icon = Self.iconWarn
-            title = L.s("Copiado, mas não formate ", "Copied, but do not format ", "Copiado, pero no formatees ")
-                + L.list(keptRuns.map(\.source.volumeName)) + "."
-            let cams = L.list(Array(Set(keptRuns.flatMap { $0.keptCameras ?? [] })).sorted())
+            title = L.s("Copiado, mas não formate ", "Copied, but do not format ", "Copiado, pero no formatees ") + names(kept) + "."
+            let cams = L.list(keptCameras.sorted())
             body = L.s("Ficaram no cartão os arquivos de \(cams), que não foram copiados.",
                        "The files from \(cams) were left on the card and not copied.",
                        "Los archivos de \(cams) quedaron en la tarjeta y no se copiaron.")
@@ -198,19 +223,51 @@ private struct Context {
             cls = "warn"; icon = Self.iconWarn
             title = L.s("Nenhuma cópia registrada.", "No copies recorded.", "Ninguna copia registrada.")
             body = ""
-        } else if !emptyRuns.isEmpty {
+        } else if !empty.isEmpty {
             cls = "warn"; icon = Self.iconWarn
-            title = L.s("Nenhum arquivo copiado de ", "No files copied from ", "No se copiaron archivos de ")
-                + L.list(emptyRuns.map(\.source.volumeName)) + "."
+            title = L.s("Nenhum arquivo copiado de ", "No files copied from ", "No se copiaron archivos de ") + names(empty) + "."
             body = L.s("Não formate o cartão antes de confirmar o filtro ou copiar os arquivos.",
                        "Do not format the card before checking the filter or copying the files.",
                        "No formatees la tarjeta antes de revisar el filtro o copiar los archivos.")
+        } else if !left.isEmpty {
+            // parcial por escolha: nada deu errado, então sem cor de alarme
+            cls = "part"; icon = Self.iconPart
+            let several = left.contains { ($0.runs.last?.destinations.count ?? 0) > 1 }   // pode faltar só no backup
+            title = several
+                ? names(left) + ": " + (leftFiles == 1
+                    ? L.s("1 arquivo ainda sem cópia em todos os destinos.", "1 file not yet copied to every destination.",
+                          "1 archivo aún sin copia en todos los destinos.")
+                    : L.s("\(leftFiles) arquivos ainda sem cópia em todos os destinos.", "\(leftFiles) files not yet copied to every destination.",
+                          "\(leftFiles) archivos aún sin copia en todos los destinos."))
+                : leftFiles == 1
+                ? L.s("1 arquivo existe só no cartão ", "1 file exists only on card ", "1 archivo existe solo en la tarjeta ") + names(left) + "."
+                : L.s("\(leftFiles) arquivos existem só ", "\(leftFiles) files exist only on ", "\(leftFiles) archivos existen solo ")
+                    + (left.count == 1 ? L.s("no cartão ", "card ", "en la tarjeta ") : L.s("nos cartões ", "cards ", "en las tarjetas "))
+                    + names(left) + "."
+            body = L.s("O que você escolheu foi copiado e conferido. Copie o resto antes de formatar.",
+                       "What you chose was copied and verified. Copy the rest before formatting.",
+                       "Lo que elegiste se copió y se verificó. Copia el resto antes de formatear.")
+        } else if !lost.isEmpty {
+            cls = "part"; icon = Self.iconPart
+            title = L.s("Copiado em parte.", "Partly copied.", "Copiado en parte.")
+            let n = names(lost)
+            body = (Set(lost.compactMap { $0.runs.last?.source.volumeName }).count == 1
+                ? L.s("Ao ser apagado, \(n) tinha arquivos que não foram copiados para este projeto.",
+                      "When it was erased, \(n) had files that had not been copied to this project.",
+                      "Al borrarse, \(n) tenía archivos que no se copiaron a este proyecto.")
+                : L.s("Ao serem apagados, \(n) tinham arquivos que não foram copiados para este projeto.",
+                      "When they were erased, \(n) had files that had not been copied to this project.",
+                      "Al borrarse, \(n) tenían archivos que no se copiaron a este proyecto."))
+                + " " + L.s("O resto está conferido.", "Everything else is verified.", "El resto está verificado.")
         } else {
             cls = "ok"; icon = Self.iconOk
             title = L.s("Tudo conferido.", "All verified.", "Todo verificado.")
-            let c = runs.count
-            let dests = L.n(destinations.count, ("destino", "destination", "destino"), ("destinos", "destinations", "destinos"))
-            let allFormatted = runs.allSatisfy { $0.cardFormatted != nil }
+            let c = current.count
+            // só os destinos que têm TODOS os cartões inteiros: contar os do projeto prometia um backup que não existe
+            let common = current.dropFirst().reduce(current[0].savedIn) { $0.intersection($1.savedIn) }
+            let dests = common.isEmpty ? L.s("destinos diferentes", "different destinations", "destinos distintos")
+                : L.n(common.count, ("destino", "destination", "destino"), ("destinos", "destinations", "destinos"))
+            let allFormatted = formatted == c
             if c == 1 {
                 body = L.s("O cartão está salvo em \(dests) e ", "The card is saved to \(dests) and ", "La tarjeta está guardada en \(dests) y ")
                     + (allFormatted ? L.s("já foi formatado.", "has been formatted.", "ya se formateó.")
@@ -243,7 +300,7 @@ private struct Context {
         <dl class="figures">
           \(fig("\(files.count)", files.count == 1 ? L.s("arquivo conferido", "file verified", "archivo verificado") : L.s("arquivos conferidos", "files verified", "archivos verificados")))
           \(fig(L.bytes(total), L.s("no total", "in total", "en total")))
-          \(fig("\(runs.count)", runs.count == 1 ? L.s("cartão", "card", "tarjeta") : L.s("cartões", "cards", "tarjetas")))
+          \(fig("\(cardCount)", cardCount == 1 ? L.s("cartão", "card", "tarjeta") : L.s("cartões", "cards", "tarjetas")))
           \(fig("\(destinations.count)", destinations.count == 1 ? L.s("destino", "destination", "destino") : L.s("destinos", "destinations", "destinos")))
         </dl>
         """
@@ -273,13 +330,19 @@ private struct Context {
     }
 
     func card(_ r: Manifest) -> String {
-        let failed = failedCount(r)
         let pill: (String, String)
-        if failed > 0 { pill = ("fail", L.s("Falhou", "Failed", "Falló")) }
-        else if r.interrupted { pill = ("warn", L.s("Interrompido", "Interrupted", "Interrumpido")) }
-        else if !(r.keptCameras ?? []).isEmpty { pill = ("warn", L.s("Não formatar", "Do not format", "No formatear")) }
-        else if r.cardFormatted != nil { pill = ("ok", L.s("Conferido e formatado", "Verified and formatted", "Verificada y formateada")) }
-        else { pill = ("ok", L.s("Conferido", "Verified", "Verificado")) }
+        let verdict = verdict(of: r)
+        // o que esta cópia deixou e outra já salvou não está mais "no cartão": a nota contradiria o selo verde
+        let resolved = verdict == .saved || verdict == .formatted
+        switch verdict {
+        case .failed: pill = ("fail", L.s("Falhou", "Failed", "Falló"))
+        case .interrupted: pill = ("warn", L.s("Interrompido", "Interrupted", "Interrumpido"))
+        case .leftOnCard(_, let cameras) where !cameras.isEmpty: pill = ("warn", L.s("Não formatar", "Do not format", "No formatear"))
+        case .leftOnCard: pill = ("part", L.s("Copiado em parte", "Partly copied", "Copiado en parte"))
+        case .empty: pill = ("warn", L.s("Nada copiado", "Nothing copied", "Nada copiado"))
+        case .formatted: pill = ("ok", L.s("Conferido e formatado", "Verified and formatted", "Verificada y formateada"))
+        case .saved: pill = ("ok", L.s("Conferido", "Verified", "Verificado"))
+        }
 
         var counts: [String] = []
         let t = r.totals
@@ -302,23 +365,23 @@ private struct Context {
                                       : L.s("\(present) já estavam no destino", "\(present) were already at the destination", "\(present) ya estaban en el destino"))
         }
         if let ex = r.excludedByChoice, !ex.isEmpty {
-            // auxiliares (XML, THM…) à parte: "12 ficaram no cartão" sozinho parecia mídia faltando
-            let classifier = FileClassifier()
-            let aux = ex.filter { classifier.classify(fileName: ($0 as NSString).lastPathComponent) == .sidecar }.count
-            let media = ex.count - aux
-            if media > 0 {
+            // auxiliares (XML, THM…) à parte: "12 ficaram no cartão" sozinho parecia mídia faltando, e deixa
+            // de ser verdade quando o cartão é formatado
+            let media = r.mediaLeftByChoice.count
+            let aux = ex.count - media
+            if media > 0 && !resolved {
                 notes.append(media == 1 ? L.s("1 ficou no cartão por escolha", "1 left on the card by choice", "1 se quedó en la tarjeta por elección")
                                         : L.s("\(media) ficaram no cartão por escolha", "\(media) left on the card by choice", "\(media) se quedaron en la tarjeta por elección"))
             }
             if aux > 0 {
-                notes.append(aux == 1 ? L.s("1 arquivo auxiliar (XML, THM…) ficou no cartão", "1 auxiliary file (XML, THM…) left on the card", "1 archivo auxiliar (XML, THM…) quedó en la tarjeta")
-                                      : L.s("\(aux) arquivos auxiliares (XML, THM…) ficaram no cartão", "\(aux) auxiliary files (XML, THM…) left on the card", "\(aux) archivos auxiliares (XML, THM…) quedaron en la tarjeta"))
+                notes.append(aux == 1 ? L.s("1 arquivo auxiliar (XML, THM…) não foi copiado", "1 auxiliary file (XML, THM…) was not copied", "1 archivo auxiliar (XML, THM…) no se copió")
+                                      : L.s("\(aux) arquivos auxiliares (XML, THM…) não foram copiados", "\(aux) auxiliary files (XML, THM…) were not copied", "\(aux) archivos auxiliares (XML, THM…) no se copiaron"))
             }
         }
-        if let kept = r.keptCameras, !kept.isEmpty {
+        if let kept = r.keptCameras, !kept.isEmpty, !resolved {
             notes.append(L.s("Ficaram no cartão: ", "Left on the card: ", "Quedaron en la tarjeta: ") + L.list(kept))
         }
-        if r.interrupted {
+        if r.interrupted && !resolved {
             notes.append(L.s("Registro parcial: a cópia parou antes do fim", "Partial record: the copy stopped before the end", "Registro parcial: la copia se detuvo antes del final"))
         }
         if let f = r.cardFormatted {
@@ -328,7 +391,7 @@ private struct Context {
         }
 
         var failures = ""
-        if let paths = r.failedPaths, !paths.isEmpty {
+        if let paths = r.failedPaths, !paths.isEmpty, !resolved {
             failures = "<div class=\"failures\"><strong>\(esc(L.s("Não passaram na conferência", "Failed verification", "No pasaron la verificación")))</strong><ul>"
                 + paths.prefix(50).map { "<li><code>\(esc($0))</code></li>" }.joined()
                 + (paths.count > 50 ? "<li>\(esc(more(paths.count - 50)))</li>" : "") + "</ul></div>"
@@ -520,6 +583,7 @@ private struct Context {
     .verdict p{margin:4px 0 0;font-size:15.5px}
     .hero.ok .verdict{background:var(--ok-bg)} .hero.ok h2{color:var(--ok)}
     .hero.warn .verdict{background:var(--warn-bg)} .hero.warn h2{color:var(--warn)}
+    .hero.part .verdict{background:var(--soft)}
     .hero.fail .verdict{background:var(--fail-bg)} .hero.fail h2{color:var(--fail)}
     .figures{display:grid;grid-template-columns:repeat(4,1fr);margin:0;border-top:1px solid var(--line)}
     .fig{padding:14px 20px 16px;border-left:1px solid var(--line);min-width:0}
@@ -546,6 +610,7 @@ private struct Context {
     .k.size{background:none;color:var(--muted);padding-left:4px}
     .notes{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:14px}
     .pill{font-size:12.5px;font-weight:600;padding:4px 10px;border-radius:99px;white-space:nowrap}
+    .pill.part{color:var(--text);background:var(--soft)}
     .pill.ok{color:var(--ok);background:var(--ok-bg)} .pill.warn{color:var(--warn);background:var(--warn-bg)} .pill.fail{color:var(--fail);background:var(--fail-bg)}
     .failures{margin-top:12px;padding:12px 14px;border-radius:12px;background:var(--fail-bg);color:var(--fail);font-size:14px}
     .failures ul{margin:6px 0 0;padding-left:18px}
@@ -584,6 +649,7 @@ private struct Context {
 
     static let logo = ##"<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="2" width="18" height="20" rx="4.5" fill="#1d8236"/><path d="M8 12.3l2.7 2.7 5.3-5.6" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>"##
     static let iconOk = ##"<svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20" fill="var(--ok)"/><path d="M13.5 22.5l6 6 11-12" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>"##
+    static let iconPart = ##"<svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="18.5" fill="none" stroke="var(--muted)" stroke-width="3"/><path d="M22 3.5a18.5 18.5 0 0 1 0 37z" fill="var(--muted)"/></svg>"##
     static let iconWarn = ##"<svg viewBox="0 0 44 44" aria-hidden="true"><path d="M22 5l18 32H4z" fill="var(--warn)" stroke="var(--warn)" stroke-width="4" stroke-linejoin="round"/><path d="M22 16v10" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/><circle cx="22" cy="31.5" r="2.1" fill="#fff"/></svg>"##
     static let iconFail = ##"<svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20" fill="var(--fail)"/><path d="M15.5 15.5l13 13M28.5 15.5l-13 13" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/></svg>"##
     /// Reserva quando o ícone do macOS não existe: cartão SD de frente, no desenho do próprio macOS (canto

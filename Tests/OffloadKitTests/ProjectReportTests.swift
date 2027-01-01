@@ -101,6 +101,6 @@ import Foundation
         x.excludedByChoice = ["CLIP/C0001M01.XML", "CLIP/C0002M01.XML", "DCIM/DSC1.JPG"]
         let html = ProjectReport.html(manifests: [x], projectName: "EV", locale: Locale(identifier: "pt-BR"))
         #expect(html.contains("1 ficou no cartão por escolha"))
-        #expect(html.contains("2 arquivos auxiliares (XML, THM…) ficaram no cartão"))
+        #expect(html.contains("2 arquivos auxiliares (XML, THM…) não foram copiados"))
     }
 }

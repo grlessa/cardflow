@@ -58,7 +58,7 @@ struct CompletionSummary: View {
                 Text(title).font(.largeTitle.weight(.semibold)).multilineTextAlignment(.center)
                 Text(subtitle)
                     .font(.title3)
-                    .foregroundStyle(item.verdict == .ready ? Color.secondary : Color.orange)
+                    .foregroundStyle(item.badge == .warning ? Color.orange : Color.secondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 460)
@@ -83,19 +83,22 @@ struct CompletionSummary: View {
         }
     }
 
-    private var badge: IllustrationBadge {
-        if item.verdict == .keepCard { return .warning }
-        return .verified
-    }
+    private var badge: IllustrationBadge { item.badge }
 
     private var title: String {
-        if item.verdict == .keepCard { return String(localized: "completed.title.keep \(item.name)") }
+        if item.badge == .warning { return String(localized: "completed.title.keep \(item.name)") }
+        if case .partial = item.verdict { return String(localized: "completed.title.partial \(item.name)") }
         if live && !item.formatted && !item.ejected { return String(localized: "completed.title.copied \(item.name)") }
         return String(localized: "completed.title.ready \(item.name)")
     }
 
     private var subtitle: String {
         if item.verdict == .keepCard { return String(localized: "completed.sub.keep") }
+        if case .refused(let n) = item.verdict { return String(localized: "format.blocked.detail \(n)") }
+        if case .partial(let left) = item.verdict {
+            return item.destinations.count > 1 ? String(localized: "completed.sub.partial.several \(left)")
+                                               : String(localized: "completed.sub.partial \(left)")
+        }
         if live {
             if item.formatting { return String(localized: "completed.sub.live.formatting") }
             if item.formatted { return String(localized: "completed.sub.live.formatted") }
@@ -170,18 +173,28 @@ private struct StepRow: View {
     }
 }
 
+extension CompletedCard {
+    var badge: IllustrationBadge {
+        switch verdict {
+        case .ready: .verified
+        case .keepCard, .refused: .warning
+        case .partial: .partial
+        }
+    }
+}
+
 /// Linha na barra lateral de um cartão concluído que já saiu do Mac.
 struct CompletedRow: View {
     let item: CompletedCard
 
     var body: some View {
         HStack(spacing: 10) {
-            MediaIllustration(kind: item.mediaKind, size: 30, badge: item.verdict == .ready ? .verified : .warning)
+            MediaIllustration(kind: item.mediaKind, size: 30, badge: item.badge)
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.name).lineLimit(1)
                 Text(status)
                     .font(.subheadline)
-                    .foregroundStyle(item.verdict == .ready ? Color.green : Color.orange)
+                    .foregroundStyle(item.badge.textColor)
                     .lineLimit(1)
             }
         }
@@ -190,7 +203,8 @@ struct CompletedRow: View {
     }
 
     private var status: String {
-        if item.verdict == .keepCard { return String(localized: "completed.status.keep") }
+        if item.badge == .warning { return String(localized: "completed.status.keep") }
+        if case .partial(let left) = item.verdict { return String(localized: "card.status.partial \(left)") }
         return item.formatted ? String(localized: "completed.status.formatted") : String(localized: "completed.status.done")
     }
 }

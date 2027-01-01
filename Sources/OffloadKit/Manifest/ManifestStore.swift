@@ -21,12 +21,19 @@ public struct ManifestStore {
         "manifest-" + makeStampFormatter().string(from: m.finishedAt) + "-" + CardFingerprint.shortID(m.offloadId) + ".json"
     }
 
-    /// Grava o registro da cópia (JSON, na pasta oculta do projeto, que a retomada e o histórico leem) e
-    /// refaz o relatório visível do projeto. Só o JSON define o sucesso: se o HTML falhar (disco cheio no
-    /// último byte), a cópia conferida NÃO vira falha de registro.
+    /// Grava o registro da cópia e refaz o relatório visível do projeto. Só o JSON define o sucesso: se o HTML
+    /// falhar (disco cheio no último byte), a cópia conferida NÃO vira falha de registro.
     @discardableResult
     public func write(_ manifest: Manifest, eventRootIn destinationRoot: URL, eventName: String,
                       locale: Locale = Locale(identifier: "pt-BR")) throws -> URL {
+        let jsonURL = try writeRecord(manifest, eventRootIn: destinationRoot, eventName: eventName)
+        _ = try? writeProjectReport(eventRootIn: destinationRoot, eventName: eventName, locale: locale)
+        return jsonURL
+    }
+
+    /// Só o registro (JSON, na pasta oculta do projeto, que a retomada, a trava e o histórico leem).
+    @discardableResult
+    func writeRecord(_ manifest: Manifest, eventRootIn destinationRoot: URL, eventName: String) throws -> URL {
         let dir = cardflowDir(in: destinationRoot, eventName: eventName)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let enc = JSONEncoder()
@@ -35,7 +42,6 @@ public struct ManifestStore {
         let jsonURL = dir.appendingPathComponent(Self.jsonFileName(for: manifest))
         // escrita atômica: um crash no meio nunca deixa um manifesto JSON truncado/inválido no disco.
         try enc.encode(manifest).write(to: jsonURL, options: .atomic)
-        _ = try? writeProjectReport(eventRootIn: destinationRoot, eventName: eventName, locale: locale)
         return jsonURL
     }
 
@@ -62,17 +68,20 @@ public struct ManifestStore {
     }
 
     /// Marca nos manifestos (JSON) que o cartão foi formatado. Escrita atômica; devolve os que falharam.
+    /// Mexe só nesse campo: o que uma versão mais nova do app tiver gravado no registro continua lá.
     public func annotateCardFormatted(_ record: CardFormatRecord, manifestJSONPaths: [String],
                                       locale: Locale = Locale(identifier: "pt-BR")) -> [String] {
         let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
-        let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601; enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
         var failed: [String] = []
         for path in manifestJSONPaths where path.hasSuffix(".json") {
             let url = URL(fileURLWithPath: path)
             do {
-                var m = try dec.decode(Manifest.self, from: Data(contentsOf: url))
-                m.cardFormatted = record
-                try enc.encode(m).write(to: url, options: .atomic)
+                let data = try Data(contentsOf: url)
+                _ = try dec.decode(Manifest.self, from: data)   // registro ilegível não é regravado
+                guard var fields = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { failed.append(path); continue }
+                fields["cardFormatted"] = try JSONSerialization.jsonObject(with: enc.encode(record))
+                try JSONSerialization.data(withJSONObject: fields, options: [.prettyPrinted, .sortedKeys]).write(to: url, options: .atomic)
             } catch { failed.append(path) }
         }
         // o relatório de cada projeto afetado passa a mostrar "formatado em…".

@@ -19,6 +19,7 @@ enum SidebarItem: Hashable {
 final class AppModel {
     enum FormatUIState: Equatable {
         case idle, checking, confirming(CardWipeReport), blocked([String])
+        case unreadable(String)   // a trava não conseguiu reler o cartão; a cópia já conferida continua valendo
         case formatting(FormatStep), done(FormatPlan), failed(FormatFailure, String?)
     }
     enum CaptureDateFilter: Equatable {
@@ -28,10 +29,10 @@ final class AppModel {
         case range(start: Date, end: Date)
     }
     /// Tudo que uma cópia usa, congelado na hora de enfileirar (a fila pode demorar; mudar o projeto ou o
-    /// modelo depois não mexe no que já foi pedido). A trava de formatar reaplica as mesmas escolhas.
+    /// modelo depois não mexe no que já foi pedido). A trava de formatar não usa as escolhas: olha o cartão todo.
     struct OffloadContext: Equatable {
         let cardURL: URL; let cardName: String; let wholeDiskBSD: String?; let volumeUUID: String?
-        let preset: Preset; let choices: WipeChoices; let destinations: [URL]
+        let preset: Preset; let choices: CopyChoices; let destinations: [URL]
         var wholeDiskBytes: UInt64? = nil
         var camera: String = ""
         /// Cartão com várias câmeras: câmera de cada grupo de origem.
@@ -47,13 +48,20 @@ final class AppModel {
     /// Formatação do cartão (permissão + ajudante). Injetável pra teste.
     let formatter: CardFormatting
     let presetStore: PresetStore
-    let sessionStore = SessionStore(fileURL: SessionStore.appSessionFile())
+    let sessionStore: SessionStore
     let history = HistoryStore()
 
-    /// `presetsDirectory`: pasta dos modelos (teste usa uma temporária, nunca a do app).
-    init(formatter: CardFormatting? = nil, presetsDirectory: URL? = nil) {
+    /// `sessionFile` e `presetsDirectory`: onde ficam os discos lembrados e os modelos. Sem dizer nada, o app
+    /// usa a pasta dele e um teste ganha uma pasta temporária só dele: rodar a suíte nunca pode trocar os
+    /// discos que a pessoa escolheu.
+    init(formatter: CardFormatting? = nil, sessionFile: URL? = nil, presetsDirectory: URL? = nil) {
         self.formatter = formatter ?? FormatController()   // padrão resolvido aqui: o init é do ator principal
-        self.presetStore = PresetStore(directory: presetsDirectory ?? PresetStore.appPresetsDirectory())
+        let sandbox = Self.runningTests
+            ? FileManager.default.temporaryDirectory.appendingPathComponent("cardflow-teste-\(UUID().uuidString)") : nil
+        self.sessionStore = SessionStore(fileURL: sessionFile ?? sandbox?.appendingPathComponent("session.json")
+                                            ?? SessionStore.appSessionFile())
+        self.presetStore = PresetStore(directory: presetsDirectory ?? sandbox?.appendingPathComponent("presets")
+                                            ?? PresetStore.appPresetsDirectory())
         if !detectInBackground {
             resolvedCustomFolders = Self.resolveCustomFoldersSync(customFolders)
         }
@@ -81,6 +89,8 @@ final class AppModel {
     var completed: [CompletedCard] = []
     func completedCard(id: String) -> CompletedCard? { completed.first { $0.id == id } }
 
+    /// O cartão da cópia em andamento. Ele pode sair do Mac antes de a conferência acabar.
+    @ObservationIgnored var copyingCard: CardSession?
     @ObservationIgnored var batchCount = 0        // cartões na leva atual da fila
     @ObservationIgnored var batchSucceeded = 0    // cartões que concluíram com sucesso na leva
     @ObservationIgnored lazy var queue = CopyQueue { [weak self] sessionID in
@@ -100,7 +110,7 @@ final class AppModel {
     /// Nome do projeto (pasta principal). Vazio = o do modelo.
     var projectName: String = ""
     var sessionValues: [String: String] = [:]    // valores de campos personalizados do modelo
-    /// Mídia escolhida por último: cartão novo começa com ela.
+    /// Mídia que um cartão novo traz marcada (Ajustes).
     var defaultMediaChoice: Preset.Media.Kind = .both
     var formattingAvailable: Bool { formatter.permission == .ready }
     /// Erro de importação/exportação de modelo, pra um alerta.
@@ -152,8 +162,10 @@ final class AppModel {
 
     var destinationURL: URL?          // disco principal
     var backupURL: URL?               // disco de backup (opcional; copia conferida em paralelo)
-    var preferredDestUUID: String?    // disco que o USUÁRIO escolheu (por UUID), sticky a desmonte transitório
-    var preferredBackupUUID: String?  // disco de backup lembrado (por UUID), sticky à classificação inicial
+    /// O que a PESSOA escolheu, disco (por UUID) ou pasta (por caminho). Sobrevive a um desmonte passageiro e à
+    /// abertura, quando discos e pastas ainda estão sendo checados em segundo plano.
+    var preferredDest: DiskBinding?
+    var preferredBackup: DiskBinding?
     @ObservationIgnored var destWasAutoSelected = false
     var internalPermissionDenied = false   // macOS bloqueou acesso à pasta interna escolhida (Mesa/Documentos)
     var forcedSources: Set<String> = []        // discos que o usuário marcou como cartão
@@ -170,14 +182,18 @@ final class AppModel {
     /// Cache de pastas personalizadas resolvidas (sem I/O nem DiskArbitration na main thread).
     var resolvedCustomFolders: [ExternalVolume] = []
     @ObservationIgnored private var customFoldersTask: Task<Void, Never>?
+    @ObservationIgnored private var checkingCustomFolders = false
 
     /// Detecção por conteúdo em segundo plano (padrão). Abrir a raiz de um volume pode esperar a permissão
     /// do macOS ("volume removível") e isso nunca pode travar a janela. Nos testes é síncrona.
     @ObservationIgnored var detectInBackground = !AppModel.runningTests
     @ObservationIgnored private var classifying: Set<String> = []
+    /// O nome do processo não basta: a suíte também roda dentro de um .app. Em teste, este código sempre vive
+    /// dentro de um pacote `.xctest`, seja qual for o programa que o abriu.
     static let runningTests: Bool = {
         let name = ProcessInfo.processInfo.processName.lowercased()
-        return name.contains("xctest") || name.contains("testing") || Bundle.main.bundlePath.hasSuffix(".xctest")
+        return name.contains("xctest") || name.contains("testing")
+            || Bundle(for: AppModel.self).bundlePath.contains(".xctest")
     }()
 
     /// Normaliza URL de pasta removendo barra final para igualdade consistente entre `NSOpenPanel` e `UserDefaults`.
@@ -279,13 +295,21 @@ final class AppModel {
             return
         }
         customFoldersTask?.cancel()
+        checkingCustomFolders = true
         customFoldersTask = Task.detached { [weak self] in
             let resolved = Self.resolveCustomFoldersSync(folders)
             guard !Task.isCancelled else { return }
             await MainActor.run { [weak self] in
                 guard let self else { return }
-                self.resolvedCustomFolders = resolved
-                self.refreshDiskSpaces()
+                let firstAnswer = self.waitingForPreferredFolder
+                self.checkingCustomFolders = false
+                // a pasta lembrada só passa a existir pro app aqui: na abertura, a restauração veio antes
+                if firstAnswer || resolved != self.resolvedCustomFolders {
+                    self.resolvedCustomFolders = resolved
+                    self.reconcileVolumes()
+                } else {
+                    self.refreshDiskSpaces()
+                }
             }
         }
     }
@@ -301,6 +325,13 @@ final class AppModel {
     }
 
     func customFolderVolumes() -> [ExternalVolume] { resolvedCustomFolders }
+
+    /// O destino lembrado é uma pasta que ainda está sendo checada: escolher outro agora seria trocar o
+    /// destino da pessoa sem avisar (e pedir acesso à Mesa à toa).
+    private var waitingForPreferredFolder: Bool {
+        checkingCustomFolders && destinationURL == nil
+            && customFolders.contains { $0.path == preferredDest?.lastKnownPath }
+    }
 
     /// Atalhos fixos de pasta no disco interno (Desktop/Documents no idioma do macOS). Compartilham o
     /// physicalDeviceID REAL do disco de sistema -> bloqueia backup entre eles.
@@ -350,6 +381,7 @@ final class AppModel {
         }
         return [dest]
     }
+    var destinationPaths: [String] { offloadDestinations.map { Self.normalizeFolderURL($0).path } }
 
     /// Marca um disco como CARTÃO (override) e o seleciona.
     func useAsSource(_ v: ExternalVolume) {
@@ -388,6 +420,12 @@ final class AppModel {
         history.reload(destinations: offloadDestinations)
     }
 
+    /// Um disco entrou ou saiu. As pastas lembradas podem estar nele, então são checadas de novo.
+    func volumesChanged() {
+        refreshCustomFolders()
+        reconcileVolumes()
+    }
+
     /// Reconcilia com os volumes atuais: poda overrides órfãos, sincroniza os cartões, conserta destino e
     /// backup pendurados e auto-escolhe o destino. Chamado no start e a cada montagem/desmontagem.
     func reconcileVolumes() {
@@ -416,20 +454,18 @@ final class AppModel {
         }
 
         // Restaura backup preferido quando o volume terminar de classificar ou reconectar.
-        if backupURL == nil, let bUUID = preferredBackupUUID, !bUUID.isEmpty,
-           let bv = dests.first(where: { $0.volumeUUID == bUUID }) {
-            backupURL = bv.url
+        if backupURL == nil, let url = preferredBackup?.resolve(in: dests) {
+            backupURL = Self.normalizeFolderURL(url)
         }
 
         // O disco principal que o usuário escolheu (re)apareceu e o atual é auto -> volta pra ele.
-        if destWasAutoSelected, let uuid = preferredDestUUID, !uuid.isEmpty,
-           let v = dests.first(where: { $0.volumeUUID == uuid }) {
-            destinationURL = v.url; destWasAutoSelected = false
+        if destWasAutoSelected, let url = preferredDest?.resolve(in: dests) {
+            destinationURL = Self.normalizeFolderURL(url); destWasAutoSelected = false
         }
         if destinationURL == nil {
-            if let uuid = preferredDestUUID, !uuid.isEmpty, let v = dests.first(where: { $0.volumeUUID == uuid }) {
-                destinationURL = v.url; destWasAutoSelected = false
-            } else if !stillClassifying {
+            if let url = preferredDest?.resolve(in: dests) {
+                destinationURL = Self.normalizeFolderURL(url); destWasAutoSelected = false
+            } else if !stillClassifying && !waitingForPreferredFolder {
                 // Nunca escolhe um cartão sozinho nem o disco já escolhido como backup.
                 let candidate = dests.first { v in
                     v.traits?.isCameraMedia != true
@@ -452,7 +488,7 @@ final class AppModel {
     func setUserDestination(_ url: URL?) {
         let norm = url.map(Self.normalizeFolderURL)
         destinationURL = norm
-        preferredDestUUID = volume(norm)?.volumeUUID
+        preferredDest = binding(for: norm)
         destWasAutoSelected = false
         reconcileVolumes()
         saveDiskSelection()
@@ -493,11 +529,11 @@ final class AppModel {
             pendingProgrammaticPresetId = pid
             selectedPresetId = pid
         }
-        if let kind = Preset.Media.Kind(rawValue: s.lastMediaChoice) { defaultMediaChoice = kind }
+        defaultMediaChoice = s.defaultMedia.flatMap(Preset.Media.Kind.init(rawValue:)) ?? .both
         if !s.sessionValues.isEmpty { sessionValues = s.sessionValues }
         projectName = activePreset.evento
-        preferredDestUUID = s.destinationBindings["principal"]?.volumeUUID
-        preferredBackupUUID = s.destinationBindings["backup"]?.volumeUUID
+        preferredDest = s.destinationBindings["principal"]
+        preferredBackup = s.destinationBindings["backup"]
         let bindables = watcher.volumes + customFolderVolumes() + internalShortcuts()
         if let d = s.destinationBindings["principal"]?.resolve(in: bindables) { destinationURL = Self.normalizeFolderURL(d) }
         if let b = s.destinationBindings["backup"]?.resolve(in: bindables) { backupURL = Self.normalizeFolderURL(b) }
@@ -506,10 +542,13 @@ final class AppModel {
     /// Persiste a escolha de DISCO: só quando o usuário escolhe (não na auto-seleção nem na restauração).
     func saveDiskSelection() {
         var s = sessionStore.load() ?? Session()
-        s.destinationBindings = ["principal": binding(for: destinationURL), "backup": binding(for: backupURL)]
+        // um disco lembrado que está desligado agora continua lembrado: trocar um papel não esquece o outro
+        let principal = destWasAutoSelected ? (preferredDest ?? binding(for: destinationURL)) : binding(for: destinationURL)
+        s.destinationBindings = ["principal": principal, "backup": binding(for: backupURL) ?? preferredBackup]
             .compactMapValues { $0 }
         s.activePresetId = selectedPresetId
         s.lastMediaChoice = defaultMediaChoice.rawValue
+        s.defaultMedia = defaultMediaChoice.rawValue
         s.sessionValues = sessionValues
         _ = try? sessionStore.save(s)
     }
@@ -519,11 +558,12 @@ final class AppModel {
         var s = sessionStore.load() ?? Session()
         s.activePresetId = selectedPresetId
         s.lastMediaChoice = defaultMediaChoice.rawValue
+        s.defaultMedia = defaultMediaChoice.rawValue
         s.sessionValues = sessionValues
         _ = try? sessionStore.save(s)
     }
 
-    private func binding(for url: URL?) -> DiskBinding? {
+    func binding(for url: URL?) -> DiskBinding? {
         guard let url, let v = volume(url) else { return nil }
         let uuid = (v.volumeUUID?.isEmpty == false) ? v.volumeUUID : nil   // UUID vazio = ausente
         return DiskBinding(volumeUUID: uuid, lastKnownPath: Self.normalizeFolderURL(v.url).path)
@@ -631,6 +671,9 @@ final class AppModel {
         case .cancelled: return String(localized: "error.offload.cancelled")
         case .diskFullDuringCopy: return String(localized: "error.offload.diskFullDuringCopy")
         case .permissionDenied: return String(localized: "error.offload.permissionDenied")
+        case .cardUnreadable(let path):
+            return path.isEmpty ? String(localized: "error.offload.cardUnreadable")
+                                : String(localized: "error.offload.cardFolderUnreadable \(path)")
         }
     }
 

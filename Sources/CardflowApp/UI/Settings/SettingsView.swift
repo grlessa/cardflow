@@ -36,6 +36,7 @@ private struct GeneralSettings: View {
                 if language != startLanguage {
                     LabeledContent {
                         Button("settings.language.relaunch") { Preferences.relaunch() }
+                            .disabled(model.isWorking)
                     } label: {
                         Text("settings.language.pending")
                     }
@@ -189,6 +190,7 @@ private struct PermissionsSettings: View {
 
 private struct UpdateSettings: View {
     @EnvironmentObject private var updates: UpdateController
+    @Environment(AppModel.self) private var model
     @AppStorage("cardflow.checkUpdatesOnLaunch") private var checkOnLaunch = true
 
     var body: some View {
@@ -215,6 +217,7 @@ private struct UpdateSettings: View {
                     if let v = updates.availableVersion { Text("main.update.available \(v)") }
                     else { Text("settings.updates.source") }
                 }
+                .disabled(model.isWorking)   // instalar reabre o app
             }
         }
         .settingsPane()

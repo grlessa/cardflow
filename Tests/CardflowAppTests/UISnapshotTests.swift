@@ -2,6 +2,7 @@ import Testing
 import SwiftUI
 import AppKit
 @testable import CardflowApp
+import CardFormatKit
 @testable import OffloadKit
 
 /// Capturas da janela inteira em cada estado, pra conferência visual sem depender da tela do Mac nem de
@@ -11,22 +12,22 @@ import AppKit
 
     // MARK: Cenário
 
-    func files(prefix: String, photos: Int, videos: Int, audios: Int) -> [MediaFile] {
-        let base = Date(timeIntervalSince1970: 1_791_000_000)
-        var out: [MediaFile] = []
-        for i in 0..<photos {
-            out.append(MediaFile(sourceURL: URL(fileURLWithPath: "/x"), relPath: "DCIM/100MSDCF/DSC0\(4100 + i).ARW",
-                                 size: 48_200_000, type: .photo, captureDate: base.addingTimeInterval(Double(i) * 40)))
+    /// Cartão de mentira com arquivos de verdade no disco (esparsos: têm tamanho, não ocupam espaço). O app relê
+    /// o cartão sozinho; com a pasta vazia, a releitura trocava o cenário por "nada pra copiar".
+    func fill(_ card: URL, photos: Int, videos: Int, audios: Int) throws {
+        let base = Date(timeIntervalSince1970: 1_791_000_000), fm = FileManager.default
+        func put(_ rel: String, _ size: UInt64, _ seconds: Double) throws {
+            let u = card.appendingPathComponent(rel)
+            try fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+            fm.createFile(atPath: u.path, contents: nil)
+            let h = try FileHandle(forWritingTo: u)
+            try h.truncate(atOffset: size); try h.close()
+            let d = base.addingTimeInterval(seconds)
+            try fm.setAttributes([.creationDate: d, .modificationDate: d], ofItemAtPath: u.path)
         }
-        for i in 0..<videos {
-            out.append(MediaFile(sourceURL: URL(fileURLWithPath: "/x"), relPath: "PRIVATE/M4ROOT/CLIP/C00\(10 + i).MP4",
-                                 size: 2_310_000_000, type: .video, captureDate: base.addingTimeInterval(3600 + Double(i) * 300)))
-        }
-        for i in 0..<audios {
-            out.append(MediaFile(sourceURL: URL(fileURLWithPath: "/x"), relPath: "ZOOM000\(i)/ZOOM000\(i)_LR.WAV",
-                                 size: 412_000_000, type: .audio, captureDate: base.addingTimeInterval(5400 + Double(i) * 60)))
-        }
-        return out
+        for i in 0..<photos { try put("DCIM/100MSDCF/DSC0\(4100 + i).ARW", 48_200_000, Double(i) * 40) }
+        for i in 0..<videos { try put("PRIVATE/M4ROOT/CLIP/C00\(10 + i).MP4", 2_310_000_000, 3600 + Double(i) * 300) }
+        for i in 0..<audios { try put("ZOOM000\(i)/ZOOM000\(i)_LR.WAV", 412_000_000, 5400 + Double(i) * 60) }
     }
 
     func makeModel(cards: Int = 2, withDestination: Bool = true) async throws -> (AppModel, URL) {
@@ -47,6 +48,7 @@ import AppKit
         for i in 0..<cards {
             let u = root.appendingPathComponent(names[i])
             try FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+            try fill(u, photos: i == 0 ? 248 : 0, videos: i == 0 ? 12 : 31, audios: i == 0 ? 3 : 0)
             vols.append(ExternalVolume(url: u, name: names[i], isRemovable: true, isInternal: i == 0,
                                        totalBytes: i == 0 ? 128_000_000_000 : 256_000_000_000,
                                        physicalDeviceID: "disk\(4 + i)", volumeUUID: names[i], traits: i == 0 ? sd : cfx))
@@ -60,11 +62,10 @@ import AppKit
         if withDestination { m.forcedDestinations = [destURL.path] }
         m.reconcileVolumes()
         if withDestination { m.setUserDestination(destURL) }
+        for _ in 0..<500 where !m.cards.allSatisfy({ $0.scanned != nil }) { try? await Task.sleep(nanoseconds: 10_000_000) }
         for (i, c) in m.cards.enumerated() {
-            c.scanTask?.cancel()
-            c.scanned = files(prefix: c.volume.name, photos: i == 0 ? 248 : 0, videos: i == 0 ? 12 : 31, audios: i == 0 ? 3 : 0)
-            c.phase = .ready
             c.camera = i == 0 ? "ILCE-7M4" : "FX6"
+            c.preview = nil
             m.recomputePreview(c)
         }
         for _ in 0..<300 where !m.cards.allSatisfy({ $0.preview != nil }) { try? await Task.sleep(nanoseconds: 10_000_000) }
@@ -133,5 +134,60 @@ import AppKit
         try await capture(m, "09-sem-cartao", dark: true)
         (m, root) = try await makeModel(cards: 1, withDestination: false)
         try await capture(m, "10-sem-destino")
+    }
+
+    /// Cópia que deixa arquivos no cartão, filtro que esconde tudo e cartão que não abre.
+    @Test func estadosParciais() async throws {
+        guard dir != nil else { return }
+        let (m, root) = try await makeModel()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let a = m.cards[0], b = m.cards[1]
+        func settle(_ c: CardSession) async {
+            let gen = c.previewGeneration
+            c.preview = nil
+            m.recomputePreview(c)
+            for _ in 0..<300 where c.preview == nil || c.previewGeneration == gen { try? await Task.sleep(nanoseconds: 10_000_000) }
+        }
+        m.selection = .card(a.id)
+        m.autoFormatThisSession = true
+        a.mediaChoice = .video
+        await settle(a)
+        try await capture(m, "11-pronto-so-video", size: CGSize(width: 1100, height: 900))
+
+        func partial(_ left: Int, cameras: Int = 0) -> OffloadOutcome {
+            OffloadOutcome(verifiedCount: 12, failures: [], unrecognized: [], skipped: [],
+                           manifestPaths: ["/tmp/x/.cardflow/manifest-1.json"], filesLeft: left, cameraFilesLeft: cameras)
+        }
+        a.phase = .finished(partial(251))
+        a.finishedAt = Date()
+        try await capture(m, "12-parcial")
+        try await capture(m, "12-parcial", dark: true)
+        try await capture(m, "12-parcial-minima", size: CGSize(width: 820, height: 560))
+
+        a.phase = .ready
+        b.mediaChoice = .photo
+        await settle(b)
+        m.selection = .card(b.id)
+        try await capture(m, "13-nada-selecionado")
+        b.phase = .unreadable(AppModel.localizedMessage(for: OffloadError.cardUnreadable("DCIM/100MSDCF")))
+        try await capture(m, "14-ilegivel")
+
+        // a trava recusou, ou não conseguiu reler; e a câmera deixada de fora depois de "Voltar"
+        m.selection = .card(a.id)
+        a.phase = .finished(OffloadOutcome(verifiedCount: 263, failures: [], unrecognized: [], skipped: [],
+                                           manifestPaths: ["/tmp/x/.cardflow/manifest-1.json"]))
+        a.formatState = .blocked(["DCIM/100MSDCF/DSC04110.ARW", "DCIM/100MSDCF/DSC04111.ARW"])
+        try await capture(m, "15-formatacao-recusada")
+        a.formatState = .unreadable("")
+        try await capture(m, "16-nao-releu")
+        let plan = try FormatPlan.make(totalSectors: 247_808_000, sectorSize: 512)
+        a.formatState = .done(plan)
+        try await capture(m, "18-formatado")
+        a.formatState = .idle
+        a.phase = .ready
+        var pv = try #require(a.preview)
+        pv.alreadyPresent = pv.selectedCount; pv.pendingExtras = 0; pv.cameraLeftAfterCopy = pv.leftAfterCopyTotal
+        a.preview = pv
+        try await capture(m, "17-camera-de-fora")
     }
 }

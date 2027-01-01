@@ -6,6 +6,15 @@ public protocol FileCopying {
     @discardableResult
     func copy(source: URL, to destinations: [URL], onChunk: (Int) -> Void, isCancelled: () -> Bool) throws -> UInt64
     func verify(expectedHash: UInt64, fileAt url: URL) throws -> Bool
+    /// Igual, mas para no meio do arquivo se a pessoa mandar parar. Lança `CancellationError`.
+    func verify(expectedHash: UInt64, fileAt url: URL, isCancelled: () -> Bool) throws -> Bool
+}
+
+public extension FileCopying {
+    func verify(expectedHash: UInt64, fileAt url: URL, isCancelled: () -> Bool) throws -> Bool {
+        if isCancelled() { throw CancellationError() }
+        return try verify(expectedHash: expectedHash, fileAt: url)
+    }
 }
 
 public struct FileCopier: FileCopying {
@@ -52,9 +61,9 @@ public struct FileCopier: FileCopying {
                 onChunk(data.count)
             }
         }
-        // fsync: empurra os bytes pra fora do cache de página antes da conferência, pra a releitura
-        // valer (a conferência relê e o hash não bate se a gravação saiu errada). Nota: fsync não força
-        // o cache interno do drive (isso seria F_FULLFSYNC, bem mais lento) — suficiente pro nosso verify.
+        // fsync: entrega os bytes ao disco. Só depois disso a conferência consegue descartar a cópia que
+        // ficou na memória (`PageCache`) e reler do disco de verdade. Não força o cache interno do drive
+        // (isso seria F_FULLFSYNC, bem mais lento).
         for w in writers { try w.synchronize() }
 
         // preserva data de modificação/criação da origem (uma cópia do Finder faz isso). Sem isto,
@@ -69,8 +78,12 @@ public struct FileCopier: FileCopying {
         return hasher.finalize()
     }
 
-    /// Lê o arquivo de destino direto do disco (`F_NOCACHE`) e confirma que o hash bate com o esperado.
+    /// Relê o arquivo de destino do disco, não da memória, e confirma que o hash bate com o esperado.
     public func verify(expectedHash: UInt64, fileAt url: URL) throws -> Bool {
-        try XXHash64.hash(fileAt: url, bypassCache: true) == expectedHash
+        try verify(expectedHash: expectedHash, fileAt: url, isCancelled: { false })
+    }
+
+    public func verify(expectedHash: UInt64, fileAt url: URL, isCancelled: () -> Bool) throws -> Bool {
+        try XXHash64.hash(fileAt: url, bypassCache: true, isCancelled: isCancelled) == expectedHash
     }
 }

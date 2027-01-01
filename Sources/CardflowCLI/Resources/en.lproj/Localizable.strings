@@ -22,6 +22,10 @@
 	<string>not enough space at the destination.</string>
 	<key>cli.error.offload.cancelled</key>
 	<string>copy cancelled. Files already copied are at the destination, but the copy is incomplete. Keep the card as is.</string>
+	<key>cli.error.offload.cardFolderUnreadable %@</key>
+	<string>could not read %@ on the card. Nothing was copied. Take the card out, put it back in and keep it as it is.</string>
+	<key>cli.error.offload.cardUnreadable</key>
+	<string>could not read the card. Nothing was copied. Take the card out, put it back in and keep it as it is.</string>
 	<key>cli.error.offload.diskFullDuringCopy</key>
 	<string>a destination disk filled up during the copy. Free up space and try again. The card is untouched; keep it as is.</string>
 	<key>cli.error.offload.notEnoughSpace %@</key>
@@ -82,6 +86,8 @@ usage:
 	<string>Will copy: %1$@ = %2$lld file(s), %3$@ per destination.</string>
 	<key>report.summary.unrecognized %@</key>
 	<string>⚠️ Unrecognized files (copied to .cardflow/desconhecidos): %@</string>
+	<key>report.verdict.filesLeft %lld</key>
+	<string>☑️ Copied and verified at every destination. %lld file(s) on the card still to be copied: do not format it yet.</string>
 	<key>report.verdict.manifestFailed</key>
 	<string>❌ The copy record could not be saved to all destinations. Do NOT format the card.</string>
 	<key>report.verdict.notOk %lld</key>

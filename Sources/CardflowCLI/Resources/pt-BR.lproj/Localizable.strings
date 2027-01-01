@@ -22,6 +22,10 @@
 	<string>espaço insuficiente no destino.</string>
 	<key>cli.error.offload.cancelled</key>
 	<string>cópia cancelada. Os arquivos já copiados estão no destino, mas a cópia ficou incompleta. Mantenha o cartão como está.</string>
+	<key>cli.error.offload.cardFolderUnreadable %@</key>
+	<string>não consegui ler %@ no cartão. Nada foi copiado. Tire e coloque o cartão de novo e mantenha-o como está.</string>
+	<key>cli.error.offload.cardUnreadable</key>
+	<string>não consegui ler o cartão. Nada foi copiado. Tire e coloque o cartão de novo e mantenha-o como está.</string>
 	<key>cli.error.offload.diskFullDuringCopy</key>
 	<string>um disco de destino encheu durante a cópia. Libere espaço e tente de novo. O cartão continua intacto, mantenha-o como está.</string>
 	<key>cli.error.offload.notEnoughSpace %@</key>
@@ -82,6 +86,8 @@ uso:
 	<string>Vai copiar: %1$@ = %2$lld arquivo(s), %3$@ por destino.</string>
 	<key>report.summary.unrecognized %@</key>
 	<string>⚠️ Arquivos não reconhecidos (copiados para .cardflow/desconhecidos): %@</string>
+	<key>report.verdict.filesLeft %lld</key>
+	<string>☑️ Copiado e conferido em todos os destinos. Ainda falta copiar %lld arquivo(s) do cartão: não formate por enquanto.</string>
 	<key>report.verdict.manifestFailed</key>
 	<string>❌ O registro da cópia não pôde ser salvo em todos os destinos. NÃO formate o cartão.</string>
 	<key>report.verdict.notOk %lld</key>

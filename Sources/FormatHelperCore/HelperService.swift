@@ -25,11 +25,14 @@ public final class HelperService: NSObject, CardFormatServiceProtocol {
         }
         running = true
         lock.unlock()
-        defer { lock.lock(); running = false; lock.unlock() }
-        guard let req = try? JSONDecoder().decode(FormatRequest.self, from: request) else {
-            reply((try? enc.encode(FormatResponse(failure: .internalError, detail: "pedido inválido", plan: nil))) ?? Data()); return
+        let resp: FormatResponse
+        if let req = try? JSONDecoder().decode(FormatRequest.self, from: request) {
+            resp = makeJob().run(req) { progress.step($0.rawValue) }
+        } else {
+            resp = FormatResponse(failure: .internalError, detail: "pedido inválido", plan: nil)
         }
-        let resp = makeJob().run(req) { progress.step($0.rawValue) }
+        // libera ANTES de responder: quem recebe a resposta e pede de novo não pode ouvir "ocupado"
+        lock.lock(); running = false; lock.unlock()
         reply((try? enc.encode(resp)) ?? Data())
     }
 }

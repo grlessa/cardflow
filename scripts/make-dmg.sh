@@ -23,8 +23,8 @@ RWDIR=""
 DEVICE=""
 cleanup() {
   if [ -n "${DEVICE:-}" ]; then hdiutil detach "$DEVICE" >/dev/null 2>&1 || true; fi
-  [ -n "${STAGE:-}" ] && rm -rf "$STAGE"
-  [ -n "${RWDIR:-}" ] && rm -rf "$RWDIR"
+  if [ -n "${STAGE:-}" ]; then rm -rf "$STAGE"; fi
+  if [ -n "${RWDIR:-}" ]; then rm -rf "$RWDIR"; fi
 }
 trap cleanup EXIT
 

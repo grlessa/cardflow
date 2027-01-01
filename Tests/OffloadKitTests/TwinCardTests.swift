@@ -37,8 +37,7 @@ import Foundation
         let pv = try service().preview(cardRoot: b, chosenMedia: .both, destinations: [dest])
         #expect(pv.alreadyPresent == 0)
         // trava de formatar B antes de copiar: o gêmeo NÃO conta como salvo
-        let wipe = try CardWipeCheck.evaluate(cardRoot: b, preset: .sampleConferencia,
-                                              choices: WipeChoices(chosenMedia: .both, capturedIn: nil), destinations: [dest])
+        let wipe = try CardWipeCheck.evaluate(cardRoot: b, preset: .sampleConferencia, destinations: [dest])
         #expect(wipe.notVerified.contains("DCIM/100MSDCF/DSC00001.JPG"))
         #expect(!wipe.canWipe)
         // a cópia de B grava os 5 de verdade (o gêmeo vai com outro nome), nenhum "já estava"
@@ -77,7 +76,6 @@ import Foundation
         _ = try svc("AAAA").run(cardRoot: a, chosenMedia: .both, destinations: [dest], camera: "A")
         #expect(try svc("BBBB").preview(cardRoot: b, chosenMedia: .both, destinations: [dest]).alreadyPresent == 0)
         let wipe = try CardWipeCheck.evaluate(cardRoot: b, preset: .sampleConferencia,
-                                              choices: WipeChoices(chosenMedia: .both, capturedIn: nil),
                                               destinations: [dest], cardIdentity: "BBBB")
         #expect(!wipe.canWipe)
         let out = try svc("BBBB").run(cardRoot: b, chosenMedia: .both, destinations: [dest], camera: "B")

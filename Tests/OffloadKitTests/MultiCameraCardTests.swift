@@ -54,9 +54,7 @@ import Foundation
                                     cameras: cams, excludedGroups: ["DCIM/100CANON"])
         #expect(out.verifiedCount == 2)
         #expect(!FileManager.default.fileExists(atPath: dest.appendingPathComponent("EV/R5").path))
-        let r = try CardWipeCheck.evaluate(cardRoot: c, preset: preset,
-                                           choices: WipeChoices(chosenMedia: .both, capturedIn: nil, excludedGroups: ["DCIM/100CANON"]),
-                                           destinations: [dest])
+        let r = try CardWipeCheck.evaluate(cardRoot: c, preset: preset, destinations: [dest])
         #expect(!r.canWipe)
         #expect(r.notVerified == ["DCIM/100CANON/IMG_0001.JPG"])
     }
@@ -88,9 +86,9 @@ private struct MultiCamSpace: FreeSpaceProviding {
     @Test func cameraDeForaNaoLiberaFormatar() {
         let o = OffloadOutcome(verifiedCount: 2, failures: [], unrecognized: [], skipped: [], cameraFilesLeft: 1)
         #expect(!o.canSafelyFormatCard)
-        #expect(o.copiedKeepingCameras)
+        #expect(o.copiedLeavingFiles)
         let ok = OffloadOutcome(verifiedCount: 2, failures: [], unrecognized: [], skipped: [])
-        #expect(ok.canSafelyFormatCard && !ok.copiedKeepingCameras)
+        #expect(ok.canSafelyFormatCard && !ok.copiedLeavingFiles)
     }
 
     @Test func relatorioAvisaQueNaoPodeFormatar() {
@@ -121,7 +119,7 @@ private struct MultiCamSpace: FreeSpaceProviding {
         let out = try CopyService(preset: p, spaceProvider: KeptSpace(), timeZone: .current)
             .run(cardRoot: c, chosenMedia: .both, destinations: [w.appendingPathComponent("SSD")], camera: "CAM A",
                  cameras: ["DCIM/100GOPRO": "GoPro", "PRIVATE/M4ROOT/CLIP": "FX30"], excludedGroups: ["PRIVATE/M4ROOT/CLIP"])
-        #expect(out.cameraFilesLeft == 1 && !out.canSafelyFormatCard && out.copiedKeepingCameras)
+        #expect(out.cameraFilesLeft == 1 && !out.canSafelyFormatCard && out.copiedLeavingFiles && out.filesLeft == 1)
         let manifest = try ManifestStore().loadAll(eventRootIn: w.appendingPathComponent("SSD"), eventName: "EV").first
         #expect(manifest?.keptCameras == ["FX30"])
     }

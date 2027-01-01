@@ -3,7 +3,7 @@ import Foundation
 @testable import CardflowCLI
 @testable import OffloadKit
 
-@Suite struct CardflowRunnerTests {
+@Suite(.cliLanguage("pt-BR")) struct CardflowRunnerTests {
     func tempDest() throws -> URL {
         let d = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)

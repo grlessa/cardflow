@@ -6,6 +6,7 @@ public enum OffloadError: Error, Equatable, Sendable {
     case cancelled                   // o usuário parou o backup no meio
     case diskFullDuringCopy          // um disco de destino encheu DURANTE a cópia (ENOSPC)
     case permissionDenied            // o macOS bloqueou o acesso à pasta de destino (TCC: Mesa/Documentos)
+    case cardUnreadable(String)      // uma pasta do cartão não abriu (caminho no cartão; "" = o cartão todo)
 }
 
 extension OffloadError: LocalizedError {
@@ -22,6 +23,10 @@ extension OffloadError: LocalizedError {
             return "Um disco de destino encheu durante a cópia. Libere espaço e tente de novo. O cartão continua intacto, mantenha-o como está."
         case .permissionDenied:
             return "O macOS bloqueou o acesso à pasta de destino. Libere em Ajustes › Privacidade › Arquivos e Pastas e tente de novo. O cartão está intocado."
+        case .cardUnreadable(let path):
+            return path.isEmpty
+                ? "Não consegui ler o cartão. Nada foi copiado. Tire e coloque o cartão de novo e mantenha-o como está."
+                : "Não consegui ler \(path) no cartão. Nada foi copiado. Tire e coloque o cartão de novo e mantenha-o como está."
         }
     }
 
@@ -57,12 +62,16 @@ public struct OffloadOutcome: Equatable, Sendable {
     public var manifestPaths: [String]
     public var relocatedCinema: [String]
     public var manifestFailures: [String]   // destinos onde o manifesto NÃO pôde ser salvo (mídia ok)
-    /// Arquivos de mídia que ficaram no cartão porque a câmera deles foi deixada de fora.
+    /// Arquivos do cartão ainda sem cópia conferida, somando as cópias anteriores. É a conta da trava.
+    public var filesLeft: Int
+    /// Destes, os que ficaram porque a câmera deles foi deixada de fora.
     public var cameraFilesLeft: Int
     public init(verifiedCount: Int, failures: [String], unrecognized: [String], skipped: [String],
                 skippedMediaCount: Int? = nil,
                 sidecarsCopied: Int = 0, manifestPaths: [String] = [],
-                relocatedCinema: [String] = [], manifestFailures: [String] = [], cameraFilesLeft: Int = 0) {
+                relocatedCinema: [String] = [], manifestFailures: [String] = [],
+                filesLeft: Int = 0, cameraFilesLeft: Int = 0) {
+        self.filesLeft = max(filesLeft, cameraFilesLeft)
         self.cameraFilesLeft = cameraFilesLeft
         self.verifiedCount = verifiedCount; self.failures = failures
         self.unrecognized = unrecognized; self.skipped = skipped
@@ -217,17 +226,62 @@ public struct CopyService {
         return cleaned.isEmpty ? Preset.factoryProjectName : cleaned
     }
 
-    /// Registros já verificados/presentes em cada destino, dos manifestos anteriores DESTE cartão,
-    /// confirmando que o arquivo ainda existe no destino com o tamanho esperado.
+    /// Registros já verificados/presentes em cada destino, dos manifestos anteriores DESTE cartão (ver `savedRecords`).
     func priorVerifiedRecords(_ destinations: [URL], eventoRoot: String, scanned: [MediaFile], cardID: String?) -> [URL: [Manifest.FileRecord]] {
-        priorManifests(destinations, eventoRoot: eventoRoot, scanned: scanned, cardID: cardID).reduce(into: [:]) { out, pair in
-            let (dest, ms) = pair
-            out[dest] = ms.flatMap { $0.files }.filter { rec in
-                guard rec.status == "verified" || rec.status == "present" else { return false }
-                let sz = (try? dest.appendingPathComponent(rec.destRelPath).resourceValues(forKeys: [.fileSizeKey]))?.fileSize
-                return sz == Int(rec.bytes)
-            }
+        let cardFiles = Dictionary(scanned.map { ($0.relPath, $0) }, uniquingKeysWith: { a, _ in a })
+        return destinations.reduce(into: [:]) { out, dest in
+            out[dest] = Self.savedRecords(in: dest, eventoRoot: eventoRoot, cardFiles: cardFiles, cardID: cardID,
+                                          manifestStore: manifestStore)
         }
+    }
+
+    /// O que os registros provam que ESTE cartão tem salvo em `dest` agora. Base única da prévia, dos pulos da
+    /// cópia e da trava de formatar. Um registro só vale se o arquivo que está lá é o dele: a mídia pode ter
+    /// sido apagada do disco e o caminho, usado por outro cartão com um DSC00001 do mesmo tamanho (RAW sem
+    /// compressão).
+    static func savedRecords(in dest: URL, eventoRoot: String, cardFiles: [String: MediaFile], cardID: String?,
+                             manifestStore: ManifestStore) -> [Manifest.FileRecord] {
+        func proven(_ m: Manifest) -> [Manifest.FileRecord] { m.files.filter { $0.status == "verified" || $0.status == "present" } }
+        let manifests = ((try? manifestStore.loadAll(eventRootIn: dest, eventName: eventoRoot)) ?? [])
+        // conteúdos diferentes registrados no mesmo caminho com o mesmo tamanho: o disco diz qual está lá
+        var claims: [String: [Manifest.FileRecord]] = [:]
+        for m in manifests { for f in proven(m) { claims[f.destRelPath, default: []].append(f) } }
+        var onDisk: [String: String] = [:]
+        func holds(_ rec: Manifest.FileRecord, created: Date?) -> Bool {
+            let rivals = (claims[rec.destRelPath] ?? []).filter { $0.bytes == rec.bytes }
+            guard Set(rivals.map(\.xxhash64)).count > 1 else { return true }
+            // a cópia mantém a data de criação do cartão: quando ela aponta um conteúdo só, não precisa ler
+            if let created {
+                let dated = Set(rivals.filter { $0.matchesSource(size: $0.bytes, date: created) != false }.map(\.xxhash64))
+                if dated.count == 1 { return dated.contains(rec.xxhash64) }
+            }
+            let hash = onDisk[rec.destRelPath]
+                ?? (try? XXHash64.hash(fileAt: dest.appendingPathComponent(rec.destRelPath))).map { String(format: "%016llx", $0) } ?? ""
+            onDisk[rec.destRelPath] = hash
+            return hash == rec.xxhash64
+        }
+        return manifests.filter { looksLikeSameCard($0, cardFiles: cardFiles, cardID: cardID) }.flatMap(proven).filter { rec in
+            let now = try? dest.appendingPathComponent(rec.destRelPath).resourceValues(forKeys: [.fileSizeKey, .creationDateKey])
+            return now?.fileSize == Int(rec.bytes) && holds(rec, created: now?.creationDate)
+        }
+    }
+
+    /// A cópia registrada é da gravação que está no cartão agora? Nenhuma mídia que ela registrou mudou nele, e
+    /// ele ainda tem alguma que ela copiou ou deixou. Os arquivos de gestão não contam: a câmera reescreve o
+    /// índice (MEDIAPRO.XML) a cada clipe novo.
+    public static func isSameRecording(_ m: Manifest, cardFiles: [String: MediaFile]) -> Bool {
+        let onCard = m.files.filter(\.isMedia).compactMap { rec in cardFiles[rec.sourceRelPath].map { rec.matchesSource(size: $0.size, date: $0.captureDate) ?? true } }
+        return !onCard.contains(false) && (!onCard.isEmpty || m.mediaLeftByChoice.contains { cardFiles[$0] != nil })
+    }
+
+    /// Cópias anteriores da mesma gravação. A que parou antes do primeiro arquivo não lista nada: quem prova é
+    /// o identificador dela, que é o do cartão inteiro.
+    func sameRecording(_ destinations: [URL], eventoRoot: String, scanned: [MediaFile], cardID: String?) -> [String] {
+        let cardFiles = Dictionary(scanned.map { ($0.relPath, $0) }, uniquingKeysWith: { a, _ in a })
+        let prior = priorManifests(destinations, eventoRoot: eventoRoot, scanned: scanned, cardID: cardID).values.joined()
+        let wholeCard = Self.offloadID(files: scanned.filter { isSelected($0, .both) }, cardID: cardID)
+        let same = prior.filter { Self.isSameRecording($0, cardFiles: cardFiles) || ($0.files.isEmpty && $0.offloadId == wholeCard) }
+        return Set(same.map(\.offloadId)).sorted()
     }
 
     /// Para cada arquivo já presente, indica se a única prova dele vem de manifesto interrompido.
@@ -409,7 +463,7 @@ public struct CopyService {
         var sourceHashCache: UInt64?
         func sourceHashOnce() throws -> UInt64 {
             if let h = sourceHashCache { return h }
-            let h = try XXHash64.hash(fileAt: file.sourceURL)
+            let h = try XXHash64.hash(fileAt: file.sourceURL, isCancelled: isCancelled)
             sourceHashCache = h
             return h
         }
@@ -509,7 +563,7 @@ public struct CopyService {
                 }
                 let url = dest.appendingPathComponent(rel)
                 guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-                return try? XXHash64.hash(fileAt: url)
+                return try? XXHash64.hash(fileAt: url, bypassCache: true, isCancelled: isCancelled)   // do disco: quem abriu o clipe o deixou na memória
             }
             switch resolver.resolve(desired: desiredRel, sourceHash: sourceHash, existingHash: existingHash, suffixes: suffixes) {
             case .use(let p): finalRelByDest[dest] = p; presentByDest[dest] = false
@@ -517,6 +571,7 @@ public struct CopyService {
             }
         }
 
+        if isCancelled() { throw OffloadError.cancelled }   // parou no meio da leitura: "não existe lá" não vale
         let writeTargets = destinations.compactMap { dest -> URL? in
             presentByDest[dest] == true ? nil : dest.appendingPathComponent(finalRelByDest[dest]!)
         }
@@ -549,13 +604,14 @@ public struct CopyService {
     /// clipe inteiro junto e com nomes internos intactos (relink). Hasheia a origem só quando um caminho
     /// está ocupado (cartão novo = zero hash extra). Devolve o pai e se houve relocação (n > 1).
     private func resolveBundleParent(eventoRoot: String, loteSeg: String, cardName: String, bundle: [MediaFile],
-                                     destinations: [URL], claimed: [URL: [String: UInt64]],
-                                     verifiedByDest: [URL: [String: PriorRecord]] = [:]) throws -> (parent: String, relocated: Bool) {
+                                     destinations: [URL], claimed: inout [URL: [String: UInt64]],
+                                     verifiedByDest: [URL: [String: PriorRecord]] = [:],
+                                     isCancelled: () -> Bool) throws -> (parent: String, relocated: Bool) {
         let fm = FileManager.default
         var sourceHashes: [String: UInt64] = [:]
         func sourceHash(_ file: MediaFile) throws -> UInt64 {
             if let h = sourceHashes[file.relPath] { return h }
-            let h = try XXHash64.hash(fileAt: file.sourceURL)
+            let h = try XXHash64.hash(fileAt: file.sourceURL, isCancelled: isCancelled)
             sourceHashes[file.relPath] = h
             return h
         }
@@ -564,6 +620,7 @@ public struct CopyService {
             let parent = n == 1 ? cardName : "\(cardName) (\(n))"
             var conflict = false
             outer: for file in bundle {
+                if isCancelled() { throw OffloadError.cancelled }   // pode ser o cartão inteiro: Parar não espera
                 let rel = "\(eventoRoot)/\(loteSeg)\(parent)/\(file.relPath)"
                 for dest in destinations {
                     // Retomada rápida de cinema: se o manifesto deste cartão já confirmou este arquivo
@@ -579,8 +636,12 @@ public struct CopyService {
                     } else {
                         let url = dest.appendingPathComponent(rel)
                         if fm.fileExists(atPath: url.path) {
-                            guard let h = try? XXHash64.hash(fileAt: url) else { conflict = true; break outer }
+                            let h: UInt64
+                            do { h = try XXHash64.hash(fileAt: url, bypassCache: true, isCancelled: isCancelled) }
+                            catch is CancellationError { throw OffloadError.cancelled }
+                            catch { conflict = true; break outer }
                             existing = h
+                            claimed[dest]?[rel] = h   // a cópia do arquivo aproveita: não lê o clipe do disco duas vezes
                         } else { existing = nil }
                     }
                     if let existing, existing != (try sourceHash(file)) { conflict = true; break outer }
@@ -662,19 +723,20 @@ public struct CopyService {
         // câmera de cada arquivo: a do grupo dele (cartão com várias câmeras), senão a do cartão
         func cameraOf(_ f: MediaFile) -> String { cameras[CameraGroups.key(for: f)] ?? camera }
         // câmeras deixadas de fora: o que delas ficou no cartão trava a formatação
-        let leftByCamera = all.filter { (f: MediaFile) in
-            (f.preserve || [.photo, .video, .audio, .cinema].contains(f.type)) && excludedGroups.contains(CameraGroups.key(for: f))
+        let leftByCamera = all.filter { Self.isMedia($0) && excludedGroups.contains(CameraGroups.key(for: $0)) }
+        func cameraNames(_ files: [MediaFile]) -> [String] {
+            Array(Set(files.map { cameras[CameraGroups.key(for: $0)] ?? CameraGroups.key(for: $0) }))
+                .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         }
-        let keptCameras = Array(Set(leftByCamera.map { cameras[CameraGroups.key(for: $0)] ?? CameraGroups.key(for: $0) }))
-            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let keptCameras = cameraNames(leftByCamera)
         let manifestCamera = cameras.isEmpty ? camera
             : Array(Set(selected.map(cameraOf))).sorted { $0.localizedStandardCompare($1) == .orderedAscending }.joined(separator: ", ")
         let sidecars = all.filter { $0.type == .sidecar && !$0.preserve && dateOK($0) }
         // o que fica no cartão por escolha (mídia/data/irmãos), sem contar câmeras excluídas em dobro.
-        let wipeChoices = WipeChoices(chosenMedia: chosenMedia, capturedIn: capturedIn, excludedGroups: excludedGroups)
+        let choices = CopyChoices(chosenMedia: chosenMedia, capturedIn: capturedIn, excludedGroups: excludedGroups)
         let excludedByChoice = all.filter { !($0.type == .junk && !$0.preserve)
             && !excludedGroups.contains(CameraGroups.key(for: $0))
-            && CardWipeCheck.isExcludedByChoice($0, service: self, choices: wipeChoices, preset: preset, dateOK: dateOnlyOK) }
+            && CardWipeCheck.isExcludedByChoice($0, service: self, choices: choices, preset: preset, dateOK: dateOnlyOK) }
             .map(\.relPath).sorted()
         // não-reconhecidos: copiados verbatim como REDE DE SEGURANÇA (#3) — podem ser footage de um
         // formato que ainda não conhecemos, então nunca são deixados pra trás em silêncio.
@@ -684,6 +746,7 @@ public struct CopyService {
         // lê os manifestos anteriores deste evento UMA vez: base da retomada rápida + checagem de espaço.
         let cardID = cardIdentity(cardRoot)
         let sourceKind = Self.sourceMediaKind(cardRoot)
+        let sameRecordingAs = sameRecording(destinations, eventoRoot: eventoRoot, scanned: all, cardID: cardID)
         let priorByDest = fastResume ? priorVerifiedRecords(destinations, eventoRoot: eventoRoot, scanned: all, cardID: cardID) : [:]
         // índices dos pulos (ver copyFile): retomada rápida por caminho de DESTINO e presença por
         // conteúdo por caminho de ORIGEM (vários registros por origem: cartões diferentes podem ter o
@@ -755,15 +818,20 @@ public struct CopyService {
         // VERIFICAÇÃO EM PARALELO: a cópia escreve (com fsync) e segue; a conferência (ler de volta +
         // hash) roda numa fila serial, sobrepondo a leitura de um arquivo com a cópia do próximo.
         let acc = VerifyAccumulator()
-        let cancelFlag = CancelFlag()
+        let cancelFlag = CancelFlag()   // parou, por pedido ou por erro: não tenta de novo
+        let userStop = CancelFlag()     // a PESSOA mandou parar: nem termina de conferir o que está na fila
         let verifyQueue = DispatchQueue(label: "br.com.cardflow.verify")   // serial: confere 1 por vez
+        let droppedByStop = CancelFlag()   // parar deixou algo sem conferir
         let verifyGroup = DispatchGroup()
         let copier = self.copier   // captura imutável (não captura self na fila de fundo)
         func enqueueVerify(_ pv: PendingVerify, category: VerifyCategory) {
             verifyGroup.enter()
             verifyQueue.async {
+                defer { verifyGroup.leave() }
                 let fm = FileManager.default
-                var ok = !pv.immediateFailure && ((try? copier.verify(expectedHash: pv.expectedHash, fileAt: pv.tempURL)) ?? false)
+                let stopped = { userStop.isCancelled }
+                var ok = !pv.immediateFailure
+                    && ((try? copier.verify(expectedHash: pv.expectedHash, fileAt: pv.tempURL, isCancelled: stopped)) ?? false)
                 // retry de falha TRANSITÓRIA (glitch de cabo USB / hiccup de controlador): recopia da
                 // origem e reconfere até 2 vezes, respeitando cancelamento/interrupção.
                 var extraAttempts = 0
@@ -771,7 +839,7 @@ public struct CopyService {
                     extraAttempts += 1
                     _ = try? copier.copy(source: pv.sourceURL, to: [pv.tempURL], onChunk: { _ in }, isCancelled: { cancelFlag.isCancelled })
                     if cancelFlag.isCancelled { break }
-                    ok = (try? copier.verify(expectedHash: pv.expectedHash, fileAt: pv.tempURL)) ?? false
+                    ok = (try? copier.verify(expectedHash: pv.expectedHash, fileAt: pv.tempURL, isCancelled: stopped)) ?? false
                 }
                 if ok {
                     do {
@@ -783,18 +851,24 @@ public struct CopyService {
                         try? fm.removeItem(at: pv.tempURL)
                     }
                 } else {
-                    if !cancelFlag.isCancelled { acc.addFailure(pv.rel) }
+                    if cancelFlag.isCancelled { droppedByStop.cancel() } else { acc.addFailure(pv.rel) }
                     try? fm.removeItem(at: pv.tempURL)   // verify falhou ou cancelado -> remove o parcial
                 }
-                verifyGroup.leave()
             }
+        }
+
+        /// Consultado SÓ na thread da cópia: o pedido de parar pertence à tarefa e a fila não o enxerga.
+        func stopRequested() -> Bool {
+            guard isCancelled() else { return false }
+            userStop.cancel(); cancelFlag.cancel()
+            return true
         }
 
         var processed = 0
         var relocatedCinema: [String] = []
 
         func copyOne(_ file: MediaFile, _ desiredRel: String, countsBytes: Bool = true, category: VerifyCategory = .media) throws {
-            if isCancelled() { cancelFlag.cancel(); throw OffloadError.cancelled }
+            if stopRequested() { throw OffloadError.cancelled }
             let base = bytesDone
             var sinceReport: Int64 = 0
             let r = try copyFile(file, desiredRel: desiredRel, destinations: destinations, claimed: &claimed,
@@ -807,10 +881,7 @@ public struct CopyService {
                     sinceReport = 0
                     onProgress(OffloadProgress(phase: .copying, filesDone: processed, filesTotal: totalFiles, bytesDone: bytesDone, bytesTotal: required))
                 }
-            }, isCancelled: {
-                if isCancelled() { cancelFlag.cancel(); return true }
-                return false
-            })
+            }, isCancelled: stopRequested)
             acc.addPresent(r.presentRecords)
             if r.fullyPresent {
                 skipped.append(file.relPath)
@@ -857,7 +928,7 @@ public struct CopyService {
                 let bundle = bundles[key]!
                 let (parent, relocated) = try resolveBundleParent(
                     eventoRoot: eventoRoot, loteSeg: loteSeg, cardName: cardName, bundle: bundle,
-                    destinations: destinations, claimed: claimed, verifiedByDest: verifiedByDest)
+                    destinations: destinations, claimed: &claimed, verifiedByDest: verifiedByDest, isCancelled: stopRequested)
                 if relocated { relocatedCinema.append(key) }
                 for file in bundle {
                     try copyOne(file, "\(eventoRoot)/\(loteSeg)\(parent)/\(file.relPath)")
@@ -875,6 +946,14 @@ public struct CopyService {
             for file in unrecognizedFiles {
                 try copyOne(file, "\(eventoRoot)/.cardflow/desconhecidos/\(file.relPath)", countsBytes: true, category: .unrecognized)
             }
+
+            // 5) espera a conferência terminar (a maior parte já rodou junto com as cópias acima). Parar vale
+            // aqui também: o que já foi conferido fica, e o resto entra na próxima cópia.
+            onProgress(OffloadProgress(phase: .verifying, filesDone: processed, filesTotal: totalFiles, bytesDone: bytesDone, bytesTotal: required))
+            while verifyGroup.wait(timeout: .now() + .milliseconds(200)) == .timedOut {
+                if stopRequested() { verifyGroup.wait(); break }
+            }
+            if droppedByStop.isCancelled { throw OffloadError.cancelled }   // se já estava tudo conferido, terminou
         } catch {
             // Sinaliza interrupção para a fila de verificação não ficar retentando arquivos gigantes.
             cancelFlag.cancel()
@@ -904,6 +983,7 @@ public struct CopyService {
                 partialManifest.projectName = eventoRoot
                 partialManifest.failedPaths = snap.failures
                 partialManifest.excludedByChoice = excludedByChoice
+                partialManifest.sameRecordingAs = sameRecordingAs
                 partialManifest.keptCameras = keptCameras.isEmpty ? nil : keptCameras
                 _ = try? manifestStore.write(partialManifest, eventRootIn: dest, eventName: eventoRoot, locale: locale)
             }
@@ -913,9 +993,6 @@ public struct CopyService {
             throw error
         }
 
-        // espera a verificação terminar (a maior parte já rodou em paralelo com as cópias acima).
-        onProgress(OffloadProgress(phase: .verifying, filesDone: processed, filesTotal: totalFiles, bytesDone: bytesDone, bytesTotal: required))
-        verifyGroup.wait()
         let snap = acc.snapshot()
         let verifiedCount = snap.verified
         let sidecarsCopied = snap.sidecarVerified
@@ -925,6 +1002,7 @@ public struct CopyService {
         let fingerprint = Self.offloadID(files: selected, cardID: cardID)
         var manifestPaths: [String] = []
         var manifestFailures: [String] = []
+        var written: [(dest: URL, manifest: Manifest)] = []
         for dest in destinations {
             do {
                 try assertContained("\(eventoRoot)/.cardflow", in: [dest])
@@ -948,12 +1026,28 @@ public struct CopyService {
                 destManifest.projectName = eventoRoot
                 destManifest.failedPaths = failures
                 destManifest.excludedByChoice = excludedByChoice
+                destManifest.sameRecordingAs = sameRecordingAs
                 destManifest.keptCameras = keptCameras.isEmpty ? nil : keptCameras
-                let url = try manifestStore.write(destManifest, eventRootIn: dest, eventName: eventoRoot, locale: locale)
+                let url = try manifestStore.writeRecord(destManifest, eventRootIn: dest, eventName: eventoRoot)
                 manifestPaths.append(url.path)
+                written.append((dest, destManifest))
             } catch {
                 manifestFailures.append(dest.lastPathComponent)
             }
+        }
+
+        // VEREDITO: a própria trava da formatação, sobre os registros que acabaram de ser gravados. Uma conta só
+        // pra todas as telas, o relatório e o botão Formatar, somando as cópias anteriores deste cartão.
+        let wipe = CardWipeCheck.evaluate(files: all, preset: preset, destinations: destinations,
+                                          manifestStore: manifestStore, cardIdentity: cardID)
+        let notSaved = Set(wipe.notVerified)
+        let camerasLeft = leftByCamera.filter { notSaved.contains($0.relPath) }   // uma cópia anterior pode já ter salvado
+        for (dest, manifest) in written {
+            var final = manifest
+            final.leftOnCard = wipe.notVerified.count
+            final.keptCameras = camerasLeft.isEmpty ? nil : cameraNames(camerasLeft)
+            // a cópia já está registrada; se só esta atualização falhar, o registro segue valendo sem o número
+            _ = try? manifestStore.write(final, eventRootIn: dest, eventName: eventoRoot, locale: locale)
         }
 
         onProgress(OffloadProgress(phase: .done, filesDone: totalFiles, filesTotal: totalFiles, bytesDone: bytesDone, bytesTotal: required))
@@ -963,6 +1057,9 @@ public struct CopyService {
                               skippedMediaCount: skippedMediaCount,
                               sidecarsCopied: sidecarsCopied,
                               manifestPaths: manifestPaths, relocatedCinema: relocatedCinema,
-                              manifestFailures: manifestFailures, cameraFilesLeft: leftByCamera.count)
+                              manifestFailures: manifestFailures, filesLeft: wipe.notVerified.count,
+                              cameraFilesLeft: camerasLeft.count)
     }
+
+    static func isMedia(_ f: MediaFile) -> Bool { f.preserve || [.photo, .video, .audio, .cinema].contains(f.type) }
 }

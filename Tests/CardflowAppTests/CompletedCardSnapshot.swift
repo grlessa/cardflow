@@ -13,7 +13,7 @@ import SwiftUI
         let model = AppModel(formatter: FakeFormatter())
         let items: [(String, CompletedCard)] = [
             ("pronto", CompletedCard(id: "1", name: "A001", mediaKind: .sd, files: 48, bytes: 22_210_000_000,
-                                     destinations: [URL(fileURLWithPath: "/Volumes/eLESSA_03")],
+                                     destinations: [URL(fileURLWithPath: "/Volumes/SSD")],
                                      steps: [.init(kind: .copied, at: t), .init(kind: .verified, at: t.addingTimeInterval(420)),
                                              .init(kind: .formatted, at: t.addingTimeInterval(470)),
                                              .init(kind: .ejected, at: t.addingTimeInterval(475))],

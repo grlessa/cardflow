@@ -16,6 +16,8 @@ struct CompletedCard: Identifiable, Equatable {
     enum Verdict: Equatable {
         case ready       // tudo salvo: pode tirar (e, se formatou, já pode voltar pra câmera)
         case keepCard    // copiado, mas uma câmera ficou no cartão por escolha: não formatar
+        case partial(Int)   // copiado o que foi escolhido; estes arquivos existem só no cartão
+        case refused(Int)   // a trava não deixou formatar: falta cópia destes em algum destino
     }
 
     let id: String
@@ -47,13 +49,14 @@ struct CompletedCard: Identifiable, Equatable {
 
         switch card.phase {
         case .finished(let o):
-            guard o.canSafelyFormatCard || o.copiedKeepingCameras else { return nil }
-            if o.copiedKeepingCameras { verdict = .keepCard }
+            guard o.canSafelyFormatCard || o.copiedLeavingFiles else { return nil }
+            if o.copiedLeavingFiles { verdict = o.cameraFilesLeft > 0 ? .keepCard : .partial(o.filesLeft) }
             if !o.manifestPaths.isEmpty { paths = o.manifestPaths }
             files = o.verifiedCount + o.skipped.count
             steps.append(Step(kind: .copied, at: card.finishedAt))
             steps.append(Step(kind: .verified, at: card.finishedAt))
         case .ready where card.isAlreadyCopied:
+            if card.leftOnCard > 0 { verdict = card.leavesCameraBehind ? .keepCard : .partial(card.leftOnCard) }
             steps.append(Step(kind: .alreadyThere, at: nil))
         default:
             return nil
@@ -66,6 +69,9 @@ struct CompletedCard: Identifiable, Equatable {
             steps.append(Step(kind: .formatted, at: card.formattedAt))
         case .checking, .formatting:
             if live { steps.append(Step(kind: .formatted, at: nil, state: .running)) }
+        case .blocked(let paths):   // a trava achou arquivo sem cópia conferida: não está pronto
+            verdict = .refused(paths.count)
+        case .unreadable: break     // a cópia vale, mas o botão Formatar não está na barra
         default:   // inclui .confirming: a confirmação está aberta esperando a pessoa
             if live && verdict == .ready && formattingAvailable { steps.append(Step(kind: .formatted, at: nil, state: .pending)) }
         }

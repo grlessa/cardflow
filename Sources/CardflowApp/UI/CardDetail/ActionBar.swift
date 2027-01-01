@@ -41,6 +41,10 @@ struct ActionBar: View {
         case .blocked(let paths):
             status("format.blocked.title", detail: "format.blocked.detail \(paths.count)",
                    symbol: "exclamationmark.octagon.fill", color: .red)
+        case .unreadable(let reason):
+            status("format.unreadable.title", detail: "format.unreadable.detail",
+                   symbol: "exclamationmark.triangle.fill", color: .orange)
+                .help(reason)
         case .failed(let f, let detail):
             statusVerbatim(FormatResultSection.failure(f), detail: nil,
                            symbol: "exclamationmark.triangle.fill", color: .orange)
@@ -54,16 +58,27 @@ struct ActionBar: View {
         switch card.phase {
         case .scanning:
             busy("action.scanning")
+        case .unreadable:
+            status("action.unreadable.keep", detail: nil, symbol: "exclamationmark.triangle.fill", color: .orange)
         case .ready:
             if model.destinationURL == nil {
                 status("empty.noDestination.title", detail: "detail.where.none", symbol: "externaldrive.badge.questionmark", color: .orange)
-            } else if card.isAlreadyCopied {
+            } else if card.copiesWhenReady {
+                busy("main.card.calculating")   // "Copiar o resto" já foi pedido: a cópia começa quando a conta chegar
+            } else if card.isWholeCardSaved {
                 statusVerbatim(String(localized: "action.alreadyCopied"), detail: card.alreadyCopiedDetail,
                                symbol: "checkmark.seal.fill", color: .green)
+            } else if card.leavesCameraBehind {
+                status("action.verifiedKept", detail: "action.verifiedKept.detail", symbol: "lock.fill", color: .orange)
+            } else if card.isAlreadyCopied {
+                partialStatus("action.partial.already", left: card.leftOnCard)
             } else if card.preview == nil {
                 busy("main.card.calculating")
             } else if card.isEmpty {
                 status("action.empty", detail: "action.empty.detail", symbol: "sdcard", color: .secondary)
+            } else if card.isNothingSelected {
+                if card.onlyOnCardNow > 0 { partialStatus("action.nothingSelected", left: card.onlyOnCardNow) }
+                else { status("action.nothingSelected", detail: "action.nothingSelected.saved", symbol: "line.3.horizontal.decrease.circle", color: .secondary) }
             } else {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(card.showsRemainingHeadline ? "action.ready.remaining \(Format.bytes(card.headlineBytes))"
@@ -98,7 +113,9 @@ struct ActionBar: View {
             } else if o.canSafelyFormatCard {
                 statusVerbatim(String(localized: "action.verified"), detail: verifiedDetail(o),
                                symbol: "checkmark.seal.fill", color: .green)
-            } else if o.copiedKeepingCameras {
+            } else if o.copiedLeavingFiles, o.cameraFilesLeft == 0 {
+                partialStatus("action.partial", left: o.filesLeft)
+            } else if o.copiedLeavingFiles {
                 status("action.verifiedKept", detail: "action.verifiedKept.detail", symbol: "lock.fill", color: .orange)
             } else {
                 status("result.nothingToCopy", detail: "result.reviewBeforeAct", symbol: "questionmark.circle.fill", color: .orange)
@@ -115,11 +132,19 @@ struct ActionBar: View {
     @ViewBuilder private var controls: some View {
         switch card.formatState {
         case .checking, .formatting: EmptyView()
-        case .done: reportButton
-        case .blocked: Button("action.backToCard") { card.formatState = .idle }
+        case .done:
+            reportButton
+            ejectButton
+        case .blocked:
+            ejectButton
+            Button("action.backToCard") { model.reopen(card) }
+        case .unreadable:
+            ejectButton
+            Button("action.backToCard") { card.formatState = .idle }
+            Button("action.tryAgain") { model.startFormatFlow(card) }
         case .failed(let f, _):
             if f == .diskAccessDenied {
-                Button("format.activate.openSettings") {
+                Button("format.activation.openDiskAccess") {
                     model.formatter.openDiskAccessSettings()
                     model.formatter.revealHelperInFinder()
                 }
@@ -136,10 +161,21 @@ struct ActionBar: View {
     @ViewBuilder private var phaseControls: some View {
         switch card.phase {
         case .scanning: EmptyView()
+        case .unreadable:
+            ejectButton
+            Button("action.tryAgain") { model.rescan(card) }
+                .buttonStyle(.glassProminent)
         case .ready:
             if model.destinationURL == nil {
                 Button("sidebar.destinations.add") { model.requestAddDestination() }
                     .buttonStyle(.glassProminent)
+            } else if card.isNothingSelected || (card.isAlreadyCopied && !card.isWholeCardSaved) {
+                ejectButton
+                // a câmera de outra pessoa ficou de propósito: quem decide copiar é a pessoa, na lista de câmeras
+                if model.canSelectEverything(card), !card.leavesCameraBehind {
+                    Button(card.isNothingSelected ? "action.copyAll" : "action.copyRest") { model.copyEverything(card) }
+                        .buttonStyle(.glassProminent)
+                }
             } else if card.isAlreadyCopied {
                 Button { model.revealCurrentDestinationInFinder() } label: { Label("result.openInFinder", systemImage: "folder") }
                     .labelStyle(.iconOnly).help("result.openInFinder")
@@ -172,10 +208,18 @@ struct ActionBar: View {
                     .labelStyle(.iconOnly).help("result.openInFinder")
                 reportButton
                 formatOrEjectButtons
-            } else if o.copiedKeepingCameras {
+            } else if o.copiedLeavingFiles {
                 Button { model.revealOffloadInFinder(o) } label: { Label("result.openInFinder", systemImage: "folder") }
                     .labelStyle(.iconOnly).help("result.openInFinder")
                 reportButton
+                if !card.ejected {
+                    // câmera de outra pessoa ficou de propósito: volta pra escolha em vez de oferecer copiar
+                    if o.cameraFilesLeft == 0, model.canSelectEverything(card) {
+                        Button("action.copyRest") { model.copyEverything(card) }
+                    } else {
+                        Button("action.backToCard") { model.reopen(card) }
+                    }
+                }
                 ejectButton
             } else {
                 ejectButton
@@ -205,7 +249,7 @@ struct ActionBar: View {
 
     /// O que acontece no fim, numa frase, logo ao lado do destino ("No fim, formata e ejeta o cartão.").
     private var afterSentence: String {
-        let format = model.autoFormatThisSession && model.formattingAvailable && card.excludedCameras.isEmpty
+        let format = model.willFormatWhenDone(card)
         let eject = model.ejectWhenDone
         switch (format, eject) {
         case (true, true): return " " + String(localized: "after.summary.both")
@@ -288,6 +332,15 @@ struct ActionBar: View {
                 if let detail { Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
             }
         }
+    }
+
+    /// Salvo o que foi escolhido, com arquivos ainda só no cartão. Cor neutra: nada deu errado, e também não é
+    /// o verde de "pode formatar".
+    private func partialStatus(_ title: LocalizedStringKey, left: Int) -> some View {
+        // com backup, o que falta pode já estar no disco principal: "existe só no cartão" seria falso
+        var several = model.backupURL != nil
+        if case .finished = card.phase { several = (card.offloadContext?.destinations.count ?? 0) > 1 }
+        return status(title, detail: several ? "action.partial.detail.several \(left)" : "action.partial.detail \(left)", symbol: "circle.lefthalf.filled", color: .secondary)
     }
 
     private func statusVerbatim(_ title: String, detail: String?, symbol: String, color: Color) -> some View {

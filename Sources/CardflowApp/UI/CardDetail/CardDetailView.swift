@@ -38,6 +38,21 @@ struct CardDetailView: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { ActionBar(card: card) }
             .navigationTitle(card.volume.name)
+        } else if case .unreadable(let message) = card.phase {
+            DetailScroll {
+                VStack(spacing: 12) {
+                    MediaIllustration(kind: card.volume.mediaKind, size: 96, badge: .warning, volumeURL: card.volume.url)
+                    Text("action.unreadable").font(.title.weight(.semibold)).multilineTextAlignment(.center)
+                    Text(verbatim: message)
+                        .font(.title3).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: 460)
+                }
+                .padding(.top, 18)
+                .frame(maxWidth: .infinity)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) { ActionBar(card: card) }
+            .navigationTitle(card.volume.name)
         } else {
             copyView
         }
@@ -138,10 +153,6 @@ struct CardDetailView: View {
         }
         if model.internalPermissionDenied {
             Callout(symbol: "lock.fill", tint: .orange, title: String(localized: "main.dest.permissionDenied"))
-        }
-        if let ex = model.autoFormatWarning(card) {
-            Callout(symbol: "exclamationmark.triangle.fill", tint: .orange,
-                    title: String(localized: "format.auto.warning \(FormatConfirmSheet.summary(ex))"))
         }
     }
 

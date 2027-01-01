@@ -31,7 +31,7 @@ enum FormatResultSection {
     }
 }
 
-/// Confirmação: cartão, o que foi conferido e o que vai ser apagado sem cópia (por escolha do operador).
+/// Confirmação: cartão, o que foi conferido e os auxiliares da câmera que somem sem cópia.
 struct FormatConfirmSheet: View {
     @Environment(AppModel.self) private var model
     let card: CardSession
@@ -45,10 +45,9 @@ struct FormatConfirmSheet: View {
                 }
                 Label(String(localized: "format.confirm.verified \(report.saved)"), systemImage: "checkmark.shield.fill")
                     .foregroundStyle(.green)
-                if report.excludedTotal > 0 {
-                    Label(String(localized: "format.confirm.excluded \(Self.summary(report.excludedByChoice))"),
-                          systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                if report.auxiliary > 0 {
+                    Label(String(localized: "format.confirm.auxiliary \(report.auxiliary)"), systemImage: "info.circle")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Text("format.confirm.erases").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack {
@@ -64,16 +63,6 @@ struct FormatConfirmSheet: View {
             .frame(width: 460)
             .spacedLabels()
         }
-    }
-
-    /// "140 fotos, 12 arquivos auxiliares" na ordem fixa dos tipos.
-    static func summary(_ m: [FileType: Int]) -> String {
-        let order: [(FileType, String)] = [
-            (.photo, String(localized: "format.kind.photos")), (.video, String(localized: "format.kind.videos")),
-            (.audio, String(localized: "format.kind.audio")), (.cinema, String(localized: "format.kind.cinema")),
-            (.sidecar, String(localized: "format.kind.sidecars")), (.unknown, String(localized: "format.kind.other")),
-        ]
-        return order.compactMap { t, name in m[t].map { "\($0) \(name)" } }.joined(separator: ", ")
     }
 }
 

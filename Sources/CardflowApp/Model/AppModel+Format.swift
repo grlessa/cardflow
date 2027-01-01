@@ -11,7 +11,7 @@ extension AppModel {
         guard let card, formattingAvailable else { return false }
         switch card.formatState { case .checking, .formatting, .confirming: return false; default: break }
         if case .finished(let o) = card.phase { return o.canSafelyFormatCard }
-        return card.phase == .ready && card.isAlreadyCopied
+        return card.phase == .ready && card.isWholeCardSaved
     }
 
     /// Botão Formatar: usa o contexto da cópia desta sessão; num cartão que já estava todo copiado (sem
@@ -26,7 +26,7 @@ extension AppModel {
     /// Relê o cartão (trava de conteúdo) e vai pra confirmação ou bloqueio. `auto`: confirma sozinho.
     func requestFormat(_ card: CardSession, auto: Bool = false) {
         switch card.formatState {
-        case .idle, .failed, .blocked: break
+        case .idle, .failed, .blocked, .unreadable: break
         default: return   // evita reentrada dupla (menu + botão ou automático + clique)
         }
         guard let ctx = card.offloadContext else { return }
@@ -34,16 +34,27 @@ extension AppModel {
         Task { [weak self, weak card] in
             guard let self, let card else { return }
             if let scan = card.scanTask { scan.cancel(); await scan.value }   // não disputa o cartão com a leitura
-            let report = await Task.detached {
-                try? CardWipeCheck.evaluate(cardRoot: ctx.cardURL, preset: ctx.preset,
-                                            choices: ctx.choices, destinations: ctx.destinations)
-            }.value
-            guard self.cards.contains(where: { $0 === card }), case .checking = card.formatState else { return }
-            guard let report else { card.formatState = .failed(.internalError, nil); return }
-            guard report.canWipe else { card.formatState = .blocked(report.notVerified); return }
+            guard let report = await self.checkedReport(card, ctx) else { return }
             card.confirmingAutomatically = auto
             card.formatState = .confirming(report)
             if auto { await self.confirmFormat(card) }
+        }
+    }
+
+    /// A trava: relê o cartão e confere arquivo por arquivo. nil = não pode formatar (o cartão já mostra por quê).
+    private func checkedReport(_ card: CardSession, _ ctx: OffloadContext) async -> CardWipeReport? {
+        let result = await Task.detached {
+            Result { try CardWipeCheck.evaluate(cardRoot: ctx.cardURL, preset: ctx.preset, destinations: ctx.destinations) }
+        }.value
+        guard cards.contains(where: { $0 === card }), case .checking = card.formatState else { return nil }
+        switch result {
+        case .failure(let error):
+            // uma cópia já terminada continua valendo: só a formatação não sai
+            if case .finished = card.phase { card.formatState = .unreadable(Self.unreadableMessage(error)) }
+            else { markUnreadable(card, error) }
+            return nil
+        case .success(let report) where !report.canWipe: card.formatState = .blocked(report.notVerified); return nil
+        case .success(let report): return report
         }
     }
 
@@ -58,6 +69,11 @@ extension AppModel {
         defer { card.confirmingAutomatically = false }
         guard let ctx = card.offloadContext, let bsd = ctx.wholeDiskBSD else {
             card.formatState = .failed(.deviceRejected, nil); return
+        }
+        // A confirmação pode ter ficado aberta por horas: relê o cartão e confere de novo antes de apagar.
+        if !card.confirmingAutomatically {
+            card.formatState = .checking
+            guard await checkedReport(card, ctx) != nil else { return }
         }
         // Recusa formatar se o disco físico coincidir com qualquer destino da cópia (ex.: disco multi-partição).
         let destBSDs: [String] = await Task.detached {
@@ -105,12 +121,11 @@ extension AppModel {
             return []
         }()
         let scannedSnapshot = card.scanned ?? []
-        let cardUUID = card.volume.volumeUUID
         let locale = AppLocale.effective
         // Atualiza manifestos JSON e regenera relatório HTML fora da thread principal.
         await Task.detached {
             let paths = existingPaths.isEmpty
-                ? Self.findManifestPaths(scanned: scannedSnapshot, cardUUID: cardUUID, ctx: ctx)
+                ? Self.findManifestPaths(scanned: scannedSnapshot, ctx: ctx)
                 : existingPaths
             _ = ManifestStore().annotateCardFormatted(rec, manifestJSONPaths: paths, locale: locale)
         }.value
@@ -123,20 +138,18 @@ extension AppModel {
                         body: String(localized: "format.notif.doneBody \(ctx.cardName)"))
     }
 
-    /// Registros deste cartão a anotar como formatado (puro em I/O, pode rodar em background).
-    nonisolated static func findManifestPaths(scanned: [MediaFile], cardUUID: String?, ctx: OffloadContext) -> [String] {
+    /// Registros deste cartão a anotar como formatado (puro em I/O, pode rodar em background). A identidade é a
+    /// do contexto, de antes de formatar: depois, o volume já tem outra.
+    nonisolated static func findManifestPaths(scanned: [MediaFile], ctx: OffloadContext) -> [String] {
         guard !scanned.isEmpty else { return [] }
         let cardFiles = Dictionary(scanned.map { ($0.relPath, $0) }, uniquingKeysWith: { a, _ in a })
         let store = ManifestStore()
         return ctx.destinations.flatMap { dest in
-            store.loadAllWithURLs(eventRootIn: dest, eventName: ctx.preset.evento)
-                .filter { CopyService.looksLikeSameCard($0.manifest, cardFiles: cardFiles, cardID: cardUUID) }
-                .map(\.url.path)
+            let prior = store.loadAllWithURLs(eventRootIn: dest, eventName: ctx.preset.evento)
+                .filter { CopyService.looksLikeSameCard($0.manifest, cardFiles: cardFiles, cardID: ctx.volumeUUID) }
+            // só os da gravação que está nele; o de uma cópia parada no começo não lista arquivos e vai pelo identificador
+            let same = Set(prior.filter { CopyService.isSameRecording($0.manifest, cardFiles: cardFiles) }.map(\.manifest.offloadId))
+            return prior.filter { same.contains($0.manifest.offloadId) }.map(\.url.path)
         }
-    }
-
-    func manifestPaths(of card: CardSession, ctx: OffloadContext) -> [String] {
-        if case .finished(let o) = card.phase, !o.manifestPaths.isEmpty { return o.manifestPaths }
-        return Self.findManifestPaths(scanned: card.scanned ?? [], cardUUID: card.volume.volumeUUID, ctx: ctx)
     }
 }

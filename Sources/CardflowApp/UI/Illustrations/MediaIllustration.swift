@@ -5,6 +5,17 @@ import OffloadKit
 /// Selo de estado no canto da ilustração.
 enum IllustrationBadge: Equatable {
     case verified, progress(Double), warning, failed
+    case partial   // salvo o que foi escolhido, com arquivos ainda só no cartão: nem certo nem errado
+
+    /// Cor do texto de estado que acompanha o selo.
+    var textColor: Color {
+        switch self {
+        case .verified: .green
+        case .warning: .orange
+        case .failed: .red
+        case .progress, .partial: .secondary
+        }
+    }
 }
 
 /// Ícone de uma mídia, sempre o do macOS: o mesmo que o Finder mostra pro volume conectado (leitor de SD
@@ -87,6 +98,8 @@ private struct BadgeView: View {
             case .failed:
                 Circle().fill(Color.red).padding(diameter * 0.08)
                 Image(systemName: "xmark").font(.system(size: diameter * 0.4, weight: .bold)).foregroundStyle(.white)
+            case .partial:
+                Image(systemName: "circle.lefthalf.filled").resizable().foregroundStyle(.secondary).padding(diameter * 0.08)
             case .progress(let p):
                 Circle().stroke(Color.secondary.opacity(0.25), lineWidth: diameter * 0.14).padding(diameter * 0.15)
                 Circle().trim(from: 0, to: max(0.02, min(1, p)))

@@ -3,12 +3,30 @@ import Testing
 @testable import OffloadKit
 import Foundation
 
-@Suite struct ReportTests {
+@Suite(.cliLanguage("pt-BR")) struct ReportTests {
     @Test func verdictOkWhenNoFailures() {
         let o = OffloadOutcome(verifiedCount: 6, failures: [], unrecognized: [], skipped: [])
         let v = Report.verdict(o)
         #expect(v.ok == true)
         #expect(v.line.contains("Pode formatar"))
+    }
+
+    /// Cópia parcial dá certo (código de saída 0), mas a frase não pode sugerir formatar, em nenhum idioma.
+    @Test(arguments: [("pt-BR", "não formate"), ("en-US", "do not format"), ("es-MX", "no la formatees")])
+    func verdictComArquivosNoCartao(_ tag: String, _ warning: String) {
+        var o = OffloadOutcome(verifiedCount: 6, failures: [], unrecognized: [], skipped: [])
+        o.filesLeft = 298
+        let v = CLIStrings.$languagesOverride.withValue([tag]) { Report.verdict(o) }
+        #expect(v.ok && v.line.contains("298") && v.line.contains(warning), "\(v.line)")
+    }
+
+    /// A frase tem de ficar certa também quando sobra um arquivo só.
+    @Test(arguments: [("pt-BR", "falta copiar 1 arquivo"), ("es-MX", "Falta copiar 1 archivo")])
+    func verdictComUmArquivoNoCartao(_ tag: String, _ phrase: String) {
+        var o = OffloadOutcome(verifiedCount: 6, failures: [], unrecognized: [], skipped: [])
+        o.filesLeft = 1
+        let v = CLIStrings.$languagesOverride.withValue([tag]) { Report.verdict(o) }
+        #expect(v.line.contains(phrase), "\(v.line)")
     }
 
     @Test func verdictNotOkWhenFailures() {

@@ -20,4 +20,14 @@ import Foundation
         // só falha → NÃO
         #expect(!outcome(failures: ["x.mp4"]).canSafelyFormatCard)
     }
+
+    @Test func arquivoQueFicouNuncaLiberaMasNaoEhFalha() {
+        var parcial = outcome(verified: 3); parcial.filesLeft = 298
+        #expect(!parcial.canSafelyFormatCard && parcial.copiedLeavingFiles)
+        // com falha, a falha manda: não é "copiado, ficaram arquivos"
+        var falhou = outcome(verified: 3, failures: ["x.mp4"]); falhou.filesLeft = 298
+        #expect(!falhou.canSafelyFormatCard && !falhou.copiedLeavingFiles)
+        var nada = outcome(); nada.filesLeft = 298
+        #expect(!nada.canSafelyFormatCard && !nada.copiedLeavingFiles)
+    }
 }

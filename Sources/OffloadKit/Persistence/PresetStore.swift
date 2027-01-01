@@ -68,7 +68,7 @@ public struct PresetStore {
 
     public static let maxSchemaVersion = 2
 
-    private let directory: URL
+    public let directory: URL
     public init(directory: URL) { self.directory = directory }
 
     public static func appPresetsDirectory() -> URL {

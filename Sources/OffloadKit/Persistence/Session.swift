@@ -25,7 +25,11 @@ public struct Session: Codable, Equatable, Sendable {
     public var activePresetId: String?
     public var destinationBindings: [String: DiskBinding]   // papel de destino -> disco
     public var sessionValues: [String: String]              // camera, operador, etc.
-    public var lastMediaChoice: String                       // "photo" | "video" | "both"
+    /// "photo" | "video" | "both". Só pra versões até a 1.0.3, que não abrem a sessão sem ele: lá, filtrar UM
+    /// cartão mudava este valor, então ele não diz o que a pessoa quer como padrão.
+    public var lastMediaChoice: String
+    /// Mídia com que um cartão novo chega marcado, escolhida nos Ajustes. nil = tudo.
+    public var defaultMedia: String?
     public init(activePresetId: String? = nil, destinationBindings: [String: DiskBinding] = [:],
                 sessionValues: [String: String] = [:], lastMediaChoice: String = "both") {
         self.activePresetId = activePresetId
@@ -36,7 +40,7 @@ public struct Session: Codable, Equatable, Sendable {
 }
 
 public struct SessionStore {
-    private let fileURL: URL
+    public let fileURL: URL
     public init(fileURL: URL) { self.fileURL = fileURL }
 
     public static func appSessionFile() -> URL {

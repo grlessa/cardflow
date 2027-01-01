@@ -130,9 +130,8 @@ extension AppModel {
             if completed.count > 6 { completed.removeLast(completed.count - 6) }
             // Se era cartão "já estava copiado" sem manifestPaths no phase, resolve caminhos fora da main thread.
             if finalDone.manifestPaths.isEmpty, let ctx, let scanned = card.scanned {
-                let cardUUID = card.volume.volumeUUID
                 Task.detached { [weak self] in
-                    let paths = Self.findManifestPaths(scanned: scanned, cardUUID: cardUUID, ctx: ctx)
+                    let paths = Self.findManifestPaths(scanned: scanned, ctx: ctx)
                     guard !paths.isEmpty else { return }
                     await MainActor.run { [weak self] in
                         guard let self, let idx = self.completed.firstIndex(where: { $0.id == doneID }) else { return }
@@ -174,7 +173,9 @@ extension AppModel {
 
     /// Dá pra reler agora? Não durante a leitura, a fila, a cópia ou a formatação (que troca o volume).
     func canRescan(_ card: CardSession) -> Bool {
-        guard card.scanTask == nil, !card.isBusy, card.scanned != nil else { return false }
+        guard card.scanTask == nil, !card.isBusy else { return false }
+        if case .unreadable = card.phase { return true }
+        guard card.scanned != nil else { return false }
         switch card.formatState {
         case .checking, .confirming, .formatting, .done: return false
         default: break
@@ -187,15 +188,67 @@ extension AppModel {
 
     func rescan(_ card: CardSession) {
         guard canRescan(card) else { return }
+        if case .unreadable = card.phase { startScan(card); return }
         let root = card.volume.url
         card.scanTask = Task.detached { [weak self] in
-            let files = try? CardScanner(classifier: FileClassifier()).scan(cardRoot: root)
+            let result = Result { try CardScanner(classifier: FileClassifier()).scan(cardRoot: root) }
             await MainActor.run { [weak self] in
                 card.scanTask = nil
-                guard let self, let files, self.cards.contains(where: { $0 === card }) else { return }
-                _ = self.applyRescan(card, files: files)
+                guard let self, self.cards.contains(where: { $0 === card }) else { return }
+                switch result {
+                case .success(let files): _ = self.applyRescan(card, files: files)
+                // a lista na tela deixou de ser confiável; uma cópia já terminada continua valendo
+                case .failure(let error): if card.phase == .ready { self.markUnreadable(card, error) }
+                }
             }
         }
+    }
+
+    /// Não deu pra ler o cartão inteiro. Mostra o motivo em vez de uma lista menor ou de "Vazio".
+    func markUnreadable(_ card: CardSession, _ error: any Error) {
+        card.previewGeneration &+= 1   // descarta uma prévia que ainda esteja a caminho
+        card.scanned = nil; card.preview = nil; card.tree = []
+        card.copyWaitingFor = nil; card.previewPending = false
+        card.isCancelling = false
+        card.formatState = .idle
+        card.phase = .unreadable(Self.unreadableMessage(error))
+    }
+    static func unreadableMessage(_ error: any Error) -> String {
+        localizedMessage(for: (error as? OffloadError) ?? .cardUnreadable(""))
+    }
+
+    /// Volta pra tela de escolha depois de uma cópia (ou de a trava recusar a formatação), com o cartão relido.
+    func reopen(_ card: CardSession) {
+        guard !card.isBusy, !card.ejected else { return }
+        returnToReady(card)
+        recomputePreview(card)
+        rescan(card)
+    }
+
+    /// O resultado anterior não vale mais pra este cartão.
+    private func returnToReady(_ card: CardSession) {
+        card.phase = .ready
+        card.finishedAt = nil; card.startedAt = nil; card.lastElapsed = nil
+        card.frozenPathSegments = nil; card.frozenTotalBytes = nil
+        card.formatState = .idle
+    }
+
+    /// Alguma escolha deste cartão está deixando arquivos de fora, e dá pra desfazer daqui? (um modelo que
+    /// trava a mídia só muda no próprio modelo)
+    func canSelectEverything(_ card: CardSession) -> Bool {
+        card.captureDateFilter != .all || !card.excludedCameras.isEmpty
+            || (workingPreset.media.mode != .locked && card.mediaChoice != .both)
+    }
+
+    /// "Copiar tudo" / "Copiar o resto": tira os filtros deste cartão e copia o que faltar.
+    func copyEverything(_ card: CardSession) {
+        guard !card.isBusy, !card.ejected, canSelectEverything(card) else { return }
+        card.mediaChoice = .both
+        card.captureDateFilter = .all
+        card.excludedCameras = []
+        returnToReady(card)
+        card.copyWaitingFor = destinationPaths
+        recomputePreview(card)
     }
 
     /// Aplica a releitura. Mudou alguma coisa: atualiza a lista e a prévia; um cartão que já tinha terminado
@@ -212,11 +265,7 @@ extension AppModel {
             card.cameraDetected = false
         }
         switch card.phase {
-        case .finished, .failed:
-            card.phase = .ready
-            card.finishedAt = nil; card.startedAt = nil; card.lastElapsed = nil
-            card.frozenPathSegments = nil; card.frozenTotalBytes = nil
-            card.formatState = .idle
+        case .finished, .failed: returnToReady(card)
         default: break
         }
         autoDetectCamera(card)
@@ -240,17 +289,20 @@ extension AppModel {
         let root = card.volume.url
         let bsd = card.volume.physicalDeviceID
         card.scanTask = Task.detached { [weak self] in
-            let files = try? CardScanner(classifier: FileClassifier()).scan(cardRoot: root)
+            let result = Result { try CardScanner(classifier: FileClassifier()).scan(cardRoot: root) }
             let diskBytes = bsd.flatMap { PhysicalDisk.wholeDiskSize(bsdName: $0) }
-            await self?.scanFinished(card, files: files, wholeDiskBytes: diskBytes)
+            await self?.scanFinished(card, result, wholeDiskBytes: diskBytes)
         }
     }
 
-    private func scanFinished(_ card: CardSession, files: [MediaFile]?, wholeDiskBytes: UInt64?) {
+    func scanFinished(_ card: CardSession, _ result: Result<[MediaFile], any Error>, wholeDiskBytes: UInt64?) {
         guard cards.contains(where: { $0 === card }) else { return }
-        card.scanned = files ?? []
         if let wholeDiskBytes { card.wholeDiskBytes = wholeDiskBytes }
         card.scanTask = nil
+        switch result {
+        case .success(let files): card.scanned = files
+        case .failure(let error): markUnreadable(card, error); return
+        }
         if card.phase == .scanning { card.phase = .ready }
         autoDetectCamera(card)
         recomputePreview(card)
@@ -269,6 +321,7 @@ extension AppModel {
         switch card.phase { case .running, .queued, .finished: return; default: break }
         if case .done = card.formatState { return }
         card.previewGeneration &+= 1
+        card.previewPending = true
         let gen = card.previewGeneration
         let dests = offloadDestinations
         let preset = previewPreset
@@ -280,7 +333,7 @@ extension AppModel {
         let cameras = card.camerasByGroup, excluded = card.excludedGroups
         var session = sessionValues
         session["camera"] = camera
-        Task.detached {
+        Task.detached { [self] in
             let locale = AppLocale.effective
             let service = CopyService(preset: preset, spaceProvider: VolumeFreeSpace(), locale: locale)
             let pv = try? service.preview(scanned: scanned, cardRoot: root, chosenMedia: media, destinations: dests,
@@ -291,9 +344,15 @@ extension AppModel {
                                               lote: pv?.lote?.numero, locale: locale)
             await MainActor.run {
                 guard card.previewGeneration == gen else { return }
+                card.previewPending = false
                 card.lastPreviewMedia = media
                 card.preview = pv
                 card.tree = tree
+                if let asked = card.copyWaitingFor {
+                    card.copyWaitingFor = nil
+                    // não começa se algo impedir (sem espaço, sem destino, disco trocado): a tela diz o quê
+                    if asked == self.destinationPaths { self.enqueueCopy(card) }
+                }
             }
         }
     }
@@ -305,15 +364,21 @@ extension AppModel {
         }
     }
 
+    /// Vale só pra este cartão. O que um cartão novo traz marcado é escolhido nos Ajustes: antes, filtrar um
+    /// cartão mudava também o próximo, sem avisar.
     func setMediaChoice(_ kind: Preset.Media.Kind, for card: CardSession) {
         card.mediaChoice = kind
-        defaultMediaChoice = kind
-        savePresetSelection()
-        recomputePreview(card)
+        choiceChanged(card)
     }
 
     func setCaptureDateFilter(_ filter: CaptureDateFilter, for card: CardSession) {
         card.captureDateFilter = filter
+        choiceChanged(card)
+    }
+
+    /// A pessoa mexeu na escolha: refaz a conta, e uma cópia que esperava por ela não começa sozinha.
+    func choiceChanged(_ card: CardSession) {
+        card.copyWaitingFor = nil
         recomputePreview(card)
     }
 

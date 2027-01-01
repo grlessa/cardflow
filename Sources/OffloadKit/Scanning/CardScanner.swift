@@ -10,16 +10,30 @@ public struct CardScanner {
         creation ?? modification ?? fallback
     }
 
+    /// Lista o cartão INTEIRO ou falha: uma pasta que não abre (erro do cartão, permissão) vira
+    /// `OffloadError.cardUnreadable`, nunca um cartão "menor". Senão o app copiaria o resto, diria que está
+    /// tudo salvo e a formatação apagaria o que ninguém viu.
     public func scan(cardRoot: URL) throws -> [MediaFile] {
         let fm = FileManager.default
         let canonicalRoot = cardRoot.resolvingSymlinksInPath().standardizedFileURL
         let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .fileSizeKey, .creationDateKey, .contentModificationDateKey]
-        guard let enumerator = fm.enumerator(
-            at: canonicalRoot, includingPropertiesForKeys: keys, options: []
-        ) else { return [] }
-
         let rootPath = canonicalRoot.path
         let rootSlash = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+        func relative(_ url: URL) -> String {
+            let p = url.standardizedFileURL.path
+            return p.hasPrefix(rootSlash) ? String(p.dropFirst(rootSlash.count)) : ""
+        }
+        var unreadable: String?
+        guard let enumerator = fm.enumerator(
+            at: canonicalRoot, includingPropertiesForKeys: keys, options: [],
+            errorHandler: { url, _ in
+                let rel = relative(url)
+                // pasta oculta do sistema (.Trashes, .Spotlight-V100) é fechada por natureza e nunca tem mídia
+                if rel.split(separator: "/").contains(where: { $0.hasPrefix(".") }) { return true }
+                unreadable = rel
+                return false
+            }
+        ) else { throw OffloadError.cardUnreadable("") }
         // fallback estável quando o FS não dá data NENHUMA do arquivo (raro, ex. exFAT estranho):
         // a data de modificação da RAIZ do cartão (≈ quando o cartão foi usado), em vez de 1970 —
         // que faria footage de hoje cair numa pasta "jan 1970" e parecer perdido. Estável entre
@@ -29,7 +43,14 @@ public struct CardScanner {
         var result: [MediaFile] = []
 
         for case let url as URL in enumerator {
-            var values = try url.resourceValues(forKeys: Set(keys))
+            var values: URLResourceValues
+            do {
+                values = try url.resourceValues(forKeys: Set(keys))
+            } catch {
+                // sumiu entre a listagem e a leitura (a câmera ou a pessoa apagou): não está mais no cartão
+                if !fm.fileExists(atPath: url.path) { continue }
+                throw OffloadError.cardUnreadable(relative(url))
+            }
             if values.isDirectory == true {
                 if url.lastPathComponent.hasPrefix(".") { enumerator.skipDescendants() }
                 continue
@@ -54,6 +75,7 @@ public struct CardScanner {
 
             result.append(MediaFile(sourceURL: url, relPath: rel, size: size, type: type, captureDate: capture))
         }
+        if let unreadable { throw OffloadError.cardUnreadable(unreadable) }
         return PreservePlanner.plan(result.sorted { $0.relPath < $1.relPath })
     }
 }

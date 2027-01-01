@@ -134,25 +134,24 @@ struct CardRow: View {
         }
         return card.statusLine
     }
-    private var statusColor: Color {
-        switch card.badge {
-        case .verified?: .green
-        case .failed?: .red
-        case .warning?: .orange
-        default: .secondary
-        }
-    }
+    private var statusColor: Color { card.badge?.textColor ?? .secondary }
 }
 
 extension CardSession {
     var badge: IllustrationBadge? {
         if case .done = formatState { return .verified }
         if case .failed = formatState { return .warning }
+        if formatRefused { return .warning }
         switch phase {
         case .running(let p): return .progress(p.bytesTotal > 0 ? Double(p.bytesDone) / Double(p.bytesTotal) : 0)
-        case .finished(let o): return o.canSafelyFormatCard ? .verified : (o.copiedKeepingCameras ? .warning : .failed)
+        case .finished(let o):
+            if o.canSafelyFormatCard { return .verified }
+            return o.copiedLeavingFiles ? (o.cameraFilesLeft > 0 ? .warning : .partial) : .failed
         case .failed(_, let uncertain): return uncertain ? .failed : .warning
-        default: return isAlreadyCopied ? .verified : nil
+        case .unreadable: return .warning
+        default:
+            if leavesCameraBehind { return .warning }
+            return isAlreadyCopied ? (leftOnCard == 0 ? .verified : .partial) : nil
         }
     }
 }
@@ -204,15 +203,17 @@ struct RecentRow: View {
         .accessibilityElement(children: .combine)
     }
     private var symbol: String {
-        if item.failed { return "exclamationmark.octagon.fill" }
-        if item.manifest.interrupted { return "pause.circle.fill" }
-        return item.manifest.cardFormatted != nil ? "checkmark.circle.fill" : "checkmark.seal.fill"
+        switch item.verdict {
+        case .failed: "exclamationmark.octagon.fill"
+        case .interrupted: "pause.circle.fill"
+        case .leftOnCard(_, let cameras) where !cameras.isEmpty: "lock.fill"
+        case .leftOnCard: "circle.lefthalf.filled"
+        case .empty: "questionmark.circle.fill"
+        case .formatted: "checkmark.circle.fill"
+        case .saved: "checkmark.seal.fill"
+        }
     }
-    private var color: Color {
-        if item.failed { return .red }
-        if item.manifest.interrupted { return .orange }
-        return .green
-    }
+    private var color: Color { item.badge.textColor }
 }
 
 // MARK: - Menus de contexto
@@ -255,6 +256,7 @@ struct DestinationContextMenu: View {
 
 private struct UpdateNotice: View {
     @EnvironmentObject private var updates: UpdateController
+    @Environment(AppModel.self) private var model
     let version: String
     var body: some View {
         HStack(spacing: 8) {
@@ -263,6 +265,7 @@ private struct UpdateNotice: View {
             Spacer(minLength: 4)
             Button("main.update.install") { updates.install() }
                 .controlSize(.small)
+                .disabled(model.isWorking)   // instalar reabre o app
         }
         .padding(10)
         .glassEffect(.regular, in: .rect(cornerRadius: 12))

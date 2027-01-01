@@ -210,17 +210,17 @@ struct RecentDetailView: View {
 
     var body: some View {
         let m = item.manifest
-        let tint: Color = item.failed ? .red : (m.interrupted ? .orange : .green)
+        let tint = item.badge.textColor
         DetailScroll {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 16) {
-                    MediaIllustration(kind: kind, size: 72, badge: item.failed ? .failed : (m.interrupted ? .warning : .verified))
+                    MediaIllustration(kind: kind, size: 72, badge: item.badge)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(item.title).font(.title2.weight(.semibold)).lineLimit(1)
                         Text("\(item.projectName) · \(m.finishedAt.formatted(date: .abbreviated, time: .shortened))")
                             .foregroundStyle(.secondary)
                         Label { Text(verdict) } icon: {
-                            Image(systemName: item.failed ? "xmark.octagon.fill" : (m.interrupted ? "exclamationmark.triangle.fill" : "checkmark.seal.fill"))
+                            Image(systemName: verdictSymbol)
                         }
                         .labelStyle(SpacedLabelStyle())
                         .font(.headline).foregroundStyle(tint)
@@ -307,8 +307,23 @@ struct RecentDetailView: View {
     private var bytes: Int64 { item.totalBytes }
 
     private var verdict: LocalizedStringKey {
-        if item.failed { return "result.doNotFormat" }
-        if item.manifest.interrupted { return "recent.interrupted" }
-        return item.manifest.cardFormatted != nil ? "recent.verifiedFormatted" : "action.verified"
+        switch item.verdict {
+        case .failed: "result.doNotFormat"
+        case .interrupted: "recent.interrupted"
+        case .leftOnCard(let n?, let cameras) where cameras.isEmpty: "recent.partial \(n)"
+        case .leftOnCard: "action.verifiedKept"
+        case .empty: "recent.nothingCopied"
+        case .formatted: "recent.verifiedFormatted"
+        case .saved: "action.verified"
+        }
+    }
+
+    private var verdictSymbol: String {
+        switch item.badge {
+        case .failed: "xmark.octagon.fill"
+        case .warning: "exclamationmark.triangle.fill"
+        case .partial, .progress: "circle.lefthalf.filled"
+        case .verified: "checkmark.seal.fill"
+        }
     }
 }

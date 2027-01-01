@@ -31,7 +31,7 @@ import CardFormatKit
         c.ejected = true
         c.ejectedAt = t0.addingTimeInterval(65)
 
-        let done = try #require(CompletedCard.make(from: c, destinations: [URL(fileURLWithPath: "/Volumes/eLESSA_03")]))
+        let done = try #require(CompletedCard.make(from: c, destinations: [URL(fileURLWithPath: "/Volumes/SSD")]))
         #expect(done.steps.map(\.kind) == [.copied, .verified, .formatted, .ejected])
         #expect(done.steps.map(\.at) == [t0, t0, t0.addingTimeInterval(60), t0.addingTimeInterval(65)])
         #expect(done.verdict == .ready)

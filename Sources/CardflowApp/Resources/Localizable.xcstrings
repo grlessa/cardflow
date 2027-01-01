@@ -1360,44 +1360,44 @@
     },
     "main.resume.complementDetail %@ %@ %@ %@ %@": {
       "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@ %2$@ já %3$@ · %4$@ novos"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ %2$@ already %3$@ · %4$@ new"
+            "value": "%1$@ %2$@ already %3$@ · new: %4$@"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ %2$@ ya %3$@ · %4$@ nuevos"
+            "value": "%1$@ %2$@ ya %3$@ · nuevos: %4$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ %2$@ já %3$@ · novos: %4$@"
           }
         }
       }
     },
     "main.resume.detail %@ %@ %@": {
       "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@ já copiados · %2$@ novos"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ already copied · %2$@ new"
+            "value": "Already copied: %1$@ · new: %2$@"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ ya copiados · %2$@ nuevos"
+            "value": "Ya copiados: %1$@ · nuevos: %2$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Já copiados: %1$@ · novos: %2$@"
           }
         }
       }
@@ -3010,37 +3010,19 @@
     },
     "format.blocked.detail %lld": {
       "localizations": {
-        "pt-BR": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld arquivo apareceu ou mudou no cartão depois da cópia. Faça a cópia de novo antes de formatar."
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld arquivos apareceram ou mudaram no cartão depois da cópia. Faça a cópia de novo antes de formatar."
-                }
-              }
-            }
-          }
-        },
         "en": {
           "variations": {
             "plural": {
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld file appeared or changed on the card after the copy. Copy again before formatting."
+                  "value": "%lld file on the card has no verified copy at every destination. Nothing was erased."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld files appeared or changed on the card after the copy. Copy again before formatting."
+                  "value": "%lld files on the card have no verified copy at every destination. Nothing was erased."
                 }
               }
             }
@@ -3052,13 +3034,31 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld archivo apareció o cambió en la tarjeta después de la copia. Copia de nuevo antes de formatear."
+                  "value": "%lld archivo de la tarjeta no tiene copia verificada en todos los destinos. No se borró nada."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld archivos aparecieron o cambiaron en la tarjeta después de la copia. Copia de nuevo antes de formatear."
+                  "value": "%lld archivos de la tarjeta no tienen copia verificada en todos los destinos. No se borró nada."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld arquivo do cartão não tem cópia conferida em todos os destinos. Nada foi apagado."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld arquivos do cartão não têm cópia conferida em todos os destinos. Nada foi apagado."
                 }
               }
             }
@@ -3278,28 +3278,6 @@
         }
       }
     },
-    "format.confirm.excluded %@": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Também vai apagar o que você deixou de fora desta cópia: %@."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "It will also erase what you left out of this copy: %@."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "También borrará lo que dejaste fuera de esta copia: %@."
-          }
-        }
-      }
-    },
     "format.confirm.erases": {
       "localizations": {
         "pt-BR": {
@@ -3362,160 +3340,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Formatear"
-          }
-        }
-      }
-    },
-    "format.kind.photos": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "fotos"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "photos"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "fotos"
-          }
-        }
-      }
-    },
-    "format.kind.videos": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "vídeos"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "videos"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "videos"
-          }
-        }
-      }
-    },
-    "format.kind.audio": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "áudios"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "audio files"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "audios"
-          }
-        }
-      }
-    },
-    "format.kind.cinema": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "clipes de cinema"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "cinema clips"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "clips de cine"
-          }
-        }
-      }
-    },
-    "format.kind.sidecars": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "arquivos auxiliares"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "auxiliary files"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "archivos auxiliares"
-          }
-        }
-      }
-    },
-    "format.kind.other": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "outros arquivos"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "other files"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "otros archivos"
-          }
-        }
-      }
-    },
-    "format.auto.warning %@": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ao terminar, o cartão será formatado. Não serão copiados: %@."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "When done, the card will be formatted. Not copied: %@."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Al terminar, se formateará la tarjeta. No se copiarán: %@."
           }
         }
       }
@@ -12604,6 +12428,1020 @@
           "stringUnit": {
             "state": "translated",
             "value": "Al final, expulsa la tarjeta."
+          }
+        }
+      }
+    },
+    "action.copyAll": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy everything"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar todo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar tudo"
+          }
+        }
+      }
+    },
+    "action.copyRest": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy the rest"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar el resto"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar o resto"
+          }
+        }
+      }
+    },
+    "action.nothingSelected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing selected"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada seleccionado"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada selecionado"
+          }
+        }
+      }
+    },
+    "action.nothingSelected.saved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The rest of the card is already at the destination."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El resto de la tarjeta ya está en el destino."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O resto do cartão já está no destino."
+          }
+        }
+      }
+    },
+    "action.partial": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied and verified"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiado y verificado"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiado e conferido"
+          }
+        }
+      }
+    },
+    "action.partial.already": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What you chose is already at the destination"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo que elegiste ya está en el destino"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O que você escolheu já está no destino"
+          }
+        }
+      }
+    },
+    "action.partial.detail %lld": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld file exists only on the card. Do not format it yet."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld files exist only on the card. Do not format it yet."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld archivo existe solo en la tarjeta. No la formatees todavía."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld archivos existen solo en la tarjeta. No la formatees todavía."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld arquivo existe só no cartão. Não formate ainda."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld arquivos existem só no cartão. Não formate ainda."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "action.unreadable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not read this card"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo leer esta tarjeta"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não consegui ler este cartão"
+          }
+        }
+      }
+    },
+    "action.unreadable.keep": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep the card as it is"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deja la tarjeta como está"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantenha o cartão como está"
+          }
+        }
+      }
+    },
+    "after.format.lockedPartial %lld": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld file will stay on the card."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld files will stay on the card."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld archivo quedará en la tarjeta."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld archivos quedarán en la tarjeta."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld arquivo vai ficar no cartão."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld arquivos vão ficar no cartão."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "card.status.nothingSelected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing selected"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada seleccionado"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada selecionado"
+          }
+        }
+      }
+    },
+    "card.status.partial %lld": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld left on card"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld left on card"
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Quedó %lld en la tarjeta"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Quedaron %lld en la tarjeta"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Ficou %lld no cartão"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Ficaram %lld no cartão"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "card.status.unreadable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not read"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo leer"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não consegui ler"
+          }
+        }
+      }
+    },
+    "completed.title.partial %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ was partly copied"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ se copió en parte"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ foi copiado em parte"
+          }
+        }
+      }
+    },
+    "completed.sub.partial %lld": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "What you chose is saved. %lld file exists only on the card: copy it before formatting."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "What you chose is saved. %lld files exist only on the card: copy them before formatting."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Lo que elegiste está guardado. %lld archivo existe solo en la tarjeta: cópialo antes de formatear."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Lo que elegiste está guardado. %lld archivos existen solo en la tarjeta: cópialos antes de formatear."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "O que você escolheu está salvo. %lld arquivo existe só no cartão: copie antes de formatar."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "O que você escolheu está salvo. %lld arquivos existem só no cartão: copie antes de formatar."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "error.offload.cardUnreadable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The card did not open completely. Take it out and put it back in. If it continues, check in Settings › Permissions whether Cardflow can read external disks."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tarjeta no se abrió por completo. Sácala y vuelve a ponerla. Si continúa, revisa en Ajustes › Permisos si Cardflow puede leer discos externos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O cartão não abriu inteiro. Tire e coloque de novo. Se continuar, veja em Ajustes › Permissões se o Cardflow pode ler discos externos."
+          }
+        }
+      }
+    },
+    "error.offload.cardFolderUnreadable %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The folder %@ on the card did not open. Take the card out, put it back in and do not format it: there may be footage in that folder."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La carpeta %@ de la tarjeta no se abrió. Saca la tarjeta, vuelve a ponerla y no la formatees: puede haber material en esa carpeta."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A pasta %@ do cartão não abriu. Tire e coloque o cartão de novo e não formate: pode haver material nela."
+          }
+        }
+      }
+    },
+    "format.confirm.auxiliary %lld": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Also erases %lld camera auxiliary file (XML, THM), which the template does not copy."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Also erases %lld camera auxiliary files (XML, THM), which the template does not copy."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "También borra %lld archivo auxiliar de la cámara (XML, THM), que el modelo no copia."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "También borra %lld archivos auxiliares de la cámara (XML, THM), que el modelo no copia."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Também apaga %lld arquivo auxiliar da câmera (XML, THM), que o modelo não copia."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Também apaga %lld arquivos auxiliares da câmera (XML, THM), que o modelo não copia."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "notif.donePartialBody %@ %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What you chose from %1$@ is saved. Files still to be copied: %2$@. Do not format it yet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo que elegiste de %1$@ está guardado. Archivos que aún faltan por copiar: %2$@. No la formatees todavía."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O que você escolheu de %1$@ está salvo. Arquivos que ainda faltam copiar: %2$@. Não formate ainda."
+          }
+        }
+      }
+    },
+    "quit.copying.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop copying and quit?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Detener la copia y salir?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar a cópia e sair?"
+          }
+        }
+      }
+    },
+    "quit.copying.detail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What has been verified stays at the destination, and the next copy picks up where it stopped. Do not format the card before that."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo que ya se verificó sigue en el destino, y la próxima copia continúa donde se detuvo. No formatees la tarjeta antes de eso."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O que já foi conferido continua no destino, e a próxima cópia segue de onde parou. Não formate o cartão antes disso."
+          }
+        }
+      }
+    },
+    "quit.copying.keep": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep copying"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguir copiando"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar copiando"
+          }
+        }
+      }
+    },
+    "quit.copying.stop": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop and quit"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detener y salir"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar e sair"
+          }
+        }
+      }
+    },
+    "quit.formatting.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The card is being formatted"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tarjeta se está formateando"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O cartão está sendo formatado"
+          }
+        }
+      }
+    },
+    "quit.formatting.detail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wait for it to finish before quitting. It usually takes a few seconds."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espera a que termine para salir. Suele tardar unos segundos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espere terminar para sair. Costuma levar poucos segundos."
+          }
+        }
+      }
+    },
+    "quit.formatting.ok": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Got it"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entendido"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entendi"
+          }
+        }
+      }
+    },
+    "recent.partial %lld": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Partly copied. %lld file was left on the card."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Partly copied. %lld files were left on the card."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Copiado en parte. %lld archivo quedó en la tarjeta."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Copiado en parte. %lld archivos quedaron en la tarjeta."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Copiado em parte. %lld arquivo ficou no cartão."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Copiado em parte. %lld arquivos ficaram no cartão."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "recent.nothingCopied": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing was copied"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se copió nada"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada foi copiado"
+          }
+        }
+      }
+    },
+    "format.unreadable.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not formatted: the card could not be read again"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No formateé: no pude volver a leer la tarjeta"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não formatei: não consegui reler o cartão"
+          }
+        }
+      }
+    },
+    "format.unreadable.detail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The verified copy is still at the destination. Take the card out and put it back in to try again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La copia verificada sigue en el destino. Saca la tarjeta y vuelve a ponerla para intentarlo de nuevo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A cópia conferida continua no destino. Tire e coloque o cartão para tentar de novo."
+          }
+        }
+      }
+    },
+    "action.partial.detail.several %lld": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld file not yet copied to every destination. Do not format it yet."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld files not yet copied to every destination. Do not format it yet."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld archivo aún sin copia en todos los destinos. No la formatees todavía."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld archivos aún sin copia en todos los destinos. No la formatees todavía."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld arquivo ainda sem cópia em todos os destinos. Não formate ainda."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld arquivos ainda sem cópia em todos os destinos. Não formate ainda."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "completed.sub.partial.several %lld": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "What you chose is saved. %lld file is not yet copied to every destination: copy it before formatting."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "What you chose is saved. %lld files are not yet copied to every destination: copy them before formatting."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Lo que elegiste está guardado. %lld archivo aún no tiene copia en todos los destinos: cópialo antes de formatear."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Lo que elegiste está guardado. %lld archivos aún no tienen copia en todos los destinos: cópialos antes de formatear."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "O que você escolheu está salvo. %lld arquivo ainda não tem cópia em todos os destinos: copie antes de formatar."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "O que você escolheu está salvo. %lld arquivos ainda não têm cópia em todos os destinos: copie antes de formatar."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "notif.doneGoneBody %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The copy of card %@ finished after it left the Mac. Everything that was read is verified."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La copia de la tarjeta %@ terminó después de que salió del Mac. Todo lo que se leyó está verificado."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A cópia do cartão %@ terminou depois que ele saiu do Mac. Tudo que foi lido está conferido."
           }
         }
       }

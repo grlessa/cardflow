@@ -22,9 +22,8 @@ import Foundation
         _ = try CopyService(preset: preset, spaceProvider: WipeTestSpace(), timeZone: .current)
             .run(cardRoot: card, chosenMedia: media, destinations: dests, camera: "Cam")
     }
-    func check(_ card: URL, _ media: Preset.Media.Kind, _ dests: [URL]) throws -> CardWipeReport {
-        try CardWipeCheck.evaluate(cardRoot: card, preset: preset,
-                                   choices: WipeChoices(chosenMedia: media, capturedIn: nil), destinations: dests)
+    func check(_ card: URL, _ dests: [URL]) throws -> CardWipeReport {
+        try CardWipeCheck.evaluate(cardRoot: card, preset: preset, destinations: dests)
     }
 
     @Test func tudoCopiadoPodeApagar() throws {
@@ -33,19 +32,19 @@ import Foundation
         try put(card, "DCIM/100/A.JPG", "foto"); try put(card, "DCIM/100/C1.MP4", "video")
         try put(card, ".DS_Store", "lixo")
         try copy(card, .both, [dest])
-        let r = try check(card, .both, [dest])
-        #expect(r.saved == 2 && r.junk == 1 && r.notVerified.isEmpty && r.excludedTotal == 0 && r.canWipe)
+        let r = try check(card, [dest])
+        #expect(r.saved == 2 && r.junk == 1 && r.notVerified.isEmpty && r.auxiliary == 0 && r.canWipe)
     }
 
-    @Test func midiaDeixadaPorEscolhaNaoBloqueiaMasEhContada() throws {
+    @Test func midiaDeixadaPorEscolhaBloqueiaEAuxiliarNao() throws {
         let w = try tempDir(); defer { try? FileManager.default.removeItem(at: w) }
         let card = w.appendingPathComponent("CARD"), dest = w.appendingPathComponent("SSD")
         try put(card, "DCIM/100/A.JPG", "foto"); try put(card, "DCIM/100/B.JPG", "foto2"); try put(card, "DCIM/100/C1.MP4", "video")
         try put(card, "DCIM/100/C1M01.XML", "<x/>")
         try copy(card, .video, [dest])
-        let r = try check(card, .video, [dest])
-        #expect(r.canWipe, "\(r)")
-        #expect(r.excludedByChoice[.photo] == 2 && r.excludedByChoice[.sidecar] == 1)
+        let r = try check(card, [dest])
+        #expect(!r.canWipe)
+        #expect(r.notVerified == ["DCIM/100/A.JPG", "DCIM/100/B.JPG"] && r.auxiliary == 1)
     }
 
     @Test func arquivoNovoDepoisDaCopiaBloqueia() throws {
@@ -54,7 +53,7 @@ import Foundation
         try put(card, "DCIM/100/C1.MP4", "video")
         try copy(card, .both, [dest])
         try put(card, "DCIM/100/C2.MP4", "novo")
-        let r = try check(card, .both, [dest])
+        let r = try check(card, [dest])
         #expect(!r.canWipe && r.notVerified == ["DCIM/100/C2.MP4"])
     }
 
@@ -67,7 +66,7 @@ import Foundation
         try Data("video-b".utf8).write(to: f)
         let later = Date().addingTimeInterval(120)
         try FileManager.default.setAttributes([.creationDate: later, .modificationDate: later], ofItemAtPath: f.path)
-        let r = try check(card, .both, [dest])
+        let r = try check(card, [dest])
         #expect(r.notVerified == ["DCIM/100/C1.MP4"])
     }
 
@@ -77,7 +76,7 @@ import Foundation
         try put(card, "DCIM/100/C1.MP4", "video")
         try copy(card, .both, [a, b])
         try FileManager.default.removeItem(at: b.appendingPathComponent("EV"))
-        let r = try check(card, .both, [a, b])
+        let r = try check(card, [a, b])
         #expect(!r.canWipe)
     }
 
@@ -87,7 +86,7 @@ import Foundation
         try put(card, "DCIM/100/A.JPG", "foto"); try put(card, "DCIM/100/C1.MP4", "video")
         let pv = try CopyService(preset: preset, spaceProvider: WipeTestSpace(), timeZone: .current)
             .preview(cardRoot: card, chosenMedia: .video, destinations: [w.appendingPathComponent("SSD")])
-        #expect(pv.excludedByChoice[.photo] == 1 && pv.excludedByChoice[.video] == nil)
+        #expect(pv.leftAfterCopy == [.photo: 1])
     }
 }
 

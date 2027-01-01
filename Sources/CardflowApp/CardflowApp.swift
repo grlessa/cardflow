@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct CardflowApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = AppModel()
     @StateObject private var updates = UpdateController()
     var body: some Scene {
@@ -12,6 +13,7 @@ struct CardflowApp: App {
                 .environment(model)
                 .environmentObject(updates)
                 .onAppear {
+                    delegate.model = model
                     Preferences.applyAppearance()
                     model.start()
                     if Preferences.checksUpdatesOnLaunch { updates.probeOnce() }

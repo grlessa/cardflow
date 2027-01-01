@@ -47,8 +47,8 @@ extension AppModel {
         let path = Self.normalizeFolderURL(rawURL).path
         customFolders.removeAll { $0.path == path }
         resolvedCustomFolders.removeAll { $0.url.path == path }
-        if let d = destinationURL, Self.normalizeFolderURL(d).path == path { destinationURL = nil; preferredDestUUID = nil }
-        if let b = backupURL, Self.normalizeFolderURL(b).path == path { backupURL = nil; preferredBackupUUID = nil }
+        if let d = destinationURL, Self.normalizeFolderURL(d).path == path { destinationURL = nil; preferredDest = nil }
+        if let b = backupURL, Self.normalizeFolderURL(b).path == path { backupURL = nil; preferredBackup = nil }
         reconcileVolumes()
         saveDiskSelection()
     }
@@ -56,10 +56,10 @@ extension AppModel {
     func setBackup(_ rawURL: URL?) {
         let url = rawURL.map(Self.normalizeFolderURL)
         backupURL = url
-        preferredBackupUUID = volume(url)?.volumeUUID
+        preferredBackup = binding(for: url)
         if let url, let dest = destinationURL, Self.normalizeFolderURL(dest).path == url.path {
             destinationURL = nil
-            preferredDestUUID = nil
+            preferredDest = nil
         }
         reconcileVolumes()
         saveDiskSelection()
@@ -77,17 +77,17 @@ extension AppModel {
         switch role {
         case .principal:
             if let b = backupURL, Self.normalizeFolderURL(b).path == url.path {
-                backupURL = nil; preferredBackupUUID = nil
+                backupURL = nil; preferredBackup = nil
             }
             setUserDestination(url)
         case .backup:
             setBackup(url)
         case .none:
             if let d = destinationURL, Self.normalizeFolderURL(d).path == url.path {
-                destinationURL = nil; preferredDestUUID = nil
+                destinationURL = nil; preferredDest = nil
             }
             if let b = backupURL, Self.normalizeFolderURL(b).path == url.path {
-                backupURL = nil; preferredBackupUUID = nil
+                backupURL = nil; preferredBackup = nil
             }
             reconcileVolumes(); saveDiskSelection()
         }
