@@ -3,22 +3,38 @@
   <channel>
     <title>Cardflow</title>
     <item>
-      <title>1.0.3</title>
-      <sparkle:version>394</sparkle:version>
-      <sparkle:shortVersionString>1.0.3</sparkle:shortVersionString>
+      <title>1.0.4</title>
+      <sparkle:version>399</sparkle:version>
+      <sparkle:shortVersionString>1.0.4</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-      <pubDate>Thu, 26 Nov 2026 18:45:03 +0000</pubDate>
-      <description><![CDATA[<h2>Cardflow 1.0.3</h2>
-<p>Revisão focada em segurança na cópia e na formatação de cartões, estabilidade da interface e melhorias na linha de comando.</p>
+      <pubDate>Fri, 01 Jan 2027 18:52:33 +0000</pubDate>
+      <description><![CDATA[<h2>Cardflow 1.0.4</h2>
+<p><strong>Atualize antes do próximo cartão.</strong> Até a 1.0.3, se você copiasse só os vídeos ou filtrasse por data, o Cardflow podia liberar a formatação com o resto ainda só no cartão. Agora ele só libera quando o cartão inteiro tem cópia conferida.</p>
+<h3>Formatar</h3>
 <ul>
-  <li>Verificação real no destino sem cache do sistema operacional e manifestos isolados por disco quando você copia para Principal e Backup ao mesmo tempo.</li>
-  <li>Retomada de cópia mais confiável: confere se os arquivos ainda existem no destino e respeita a escolha de tipos e datas sem confundir contagens.</li>
-  <li>Proteção reforçada na formatação de cartões: validação estrita de partição única FAT32/exFAT, proteção contra troca de dispositivo e bloqueio de discos do sistema ou volumes APFS.</li>
-  <li>Interface mais fluida: leituras de espaço livre, relatórios e volumes saíram do fio principal; os campos personalizados do modelo voltam a aparecer no detalhe do cartão quando configurados.</li>
-  <li>Melhorias na linha de comando (<code>cardflow</code>): novas opções <code>--version</code>, <code>--project</code>, <code>--verify-all</code> e <code>--date</code>, progresso no terminal, reserva de espaço em disco interno e mensagens traduzidas.</li>
+  <li>Copiou só uma parte? A tela diz quantos arquivos ainda faltam, e o botão <strong>Copiar o resto</strong> completa a cópia.</li>
+  <li>A opção de formatar ao terminar fica travada enquanto algum arquivo for ficar só no cartão.</li>
+  <li>Antes de apagar, o Cardflow lê o cartão de novo e confere arquivo por arquivo. Se apareceu ou mudou alguma coisa, ele não formata.</li>
+</ul>
+<h3>Copiar e conferir</h3>
+<ul>
+  <li>A conferência relê cada arquivo direto do disco. Antes, o macOS podia devolver o que ainda estava na memória.</li>
+  <li>Se uma pasta do cartão não abrir, o app avisa e não copia pela metade.</li>
+  <li>Sair no meio de uma cópia agora pede confirmação, e fechar a janela não interrompe mais a cópia. Se você parar, a próxima segue de onde parou.</li>
+  <li>Durante a formatação, o app espera terminar para sair.</li>
+</ul>
+<h3>Tela e relatório</h3>
+<ul>
+  <li>O relatório do projeto e os Recentes mostram a situação do cartão inteiro, somando todas as cópias dele. Se ele foi apagado com arquivos sem cópia, o relatório diz.</li>
+  <li>O app não esquece mais o disco principal e o de backup quando um deles está desligado.</li>
+  <li>Filtrar um cartão não muda mais o próximo. Depois de atualizar, todo cartão chega com tudo marcado. Se você prefere outro padrão, escolha de novo em Ajustes › Cópia.</li>
+</ul>
+<h3>Linha de comando</h3>
+<ul>
+  <li>O <code>cardflow</code> mostra quantos arquivos do cartão ficaram sem cópia e só diz que pode formatar quando não sobra nenhum.</li>
 </ul>
 ]]></description>
-      <enclosure url="https://github.com/grlessa/cardflow/releases/download/v1.0.3/Cardflow.dmg" sparkle:edSignature="oIMdaNNPl88mNCkrtd2wd3RTM1I18BhZRNXy0p684NfUcI2FXkozbf24XyiFVEBfTWxKXxdey813jheWTFhnCw==" length="6877553" type="application/octet-stream" />
+      <enclosure url="https://github.com/grlessa/cardflow/releases/download/v1.0.4/Cardflow.dmg" sparkle:edSignature="L5cet6SKE2GSVI3Emc8d8SlxWnT34JOe2V8TCLV/vYXMk1DdW0p+jF/MaRrBFYZ7NdEQYX4yPDtzww0U/LEQBg==" length="6971573" type="application/octet-stream" />
     </item>
   </channel>
 </rss>
